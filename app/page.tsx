@@ -24,6 +24,7 @@ import { formatIPODate } from "@/lib/formatIPODate";
 import { socialLinks } from "@/lib/socialLinks";
 import {
   getHomeTableCTAState,
+  getIPOStatus,
   parseIPODate,
   type AllotmentButtonIPO,
 } from "@/lib/allotmentButtonState";
@@ -65,6 +66,9 @@ const hamburgerNavigation = [
 ] as const;
 
 const DEFAULT_IPO_DISPLAY_LIMIT = 15;
+type IPOTypeFilter = "ALL" | "MAINBOARD" | "SME";
+type IPOStageFilter = "UPCOMING" | "OPEN" | "CLOSE_TODAY" | "LISTED";
+type IPOView = "grid" | "table";
 
 const subscribeToTheme = (onStoreChange: () => void) => {
   window.addEventListener("ipoweb-theme-change", onStoreChange);
@@ -124,20 +128,6 @@ function mobileSentimentColor(value: string) {
   return "bg-yellow-500/15 text-yellow-300 border-yellow-500/30";
 }
 
-function getMobileIPOStage(ipo: IPO) {
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-
-  const openDate = parseIPODate(ipo.openDate);
-  const closeDate = parseIPODate(ipo.closeDate);
-  const listingDate = parseIPODate(ipo.listingDate);
-
-  if (listingDate && today >= listingDate) return "Listed";
-  if (closeDate && today > closeDate) return "Close";
-  if (openDate && closeDate && today >= openDate && today <= closeDate) return "Open";
-  return "Upcoming";
-}
-
 function MobileIPOCTA({ ipo }: { ipo: IPO }) {
   const state = getHomeTableCTAState(ipo);
   const baseClass =
@@ -185,9 +175,10 @@ function MobileIPOCTA({ ipo }: { ipo: IPO }) {
     return <span className={`${baseClass} bg-yellow-400 text-black`}>Allotment Soon</span>;
   }
 
+  const displayStatus = getIPOStatus(ipo);
   return (
-    <span className={`${baseClass} border ${badgeColor(ipo.status)}`}>
-      {ipo.status || "Status Pending"}
+    <span className={`${baseClass} border ${badgeColor(displayStatus)}`}>
+      {displayStatus}
     </span>
   );
 }
@@ -214,6 +205,10 @@ export default function Home() {
   const [menuOpen,setMenuOpen]=useState(false);
   const [contactOpen,setContactOpen]=useState(false);
   const [applyOpen, setApplyOpen] = useState(false);
+  const [typeFilter, setTypeFilter] = useState<IPOTypeFilter>("ALL");
+  const [stageFilter, setStageFilter] = useState<IPOStageFilter | null>(null);
+  const [ipoView, setIPOView] = useState<IPOView>("table");
+  const [showAllIPOs, setShowAllIPOs] = useState(false);
   const tableScrollRef = useRef<HTMLDivElement>(null);
   const [search,setSearch]=useState("");
   const darkMode = useSyncExternalStore(
@@ -315,9 +310,31 @@ export default function Home() {
 
   },[ipos,search]);
 
-  const displayedIPOs=useMemo(
-    () => search.trim() ? matchingIPOs : matchingIPOs.slice(0, DEFAULT_IPO_DISPLAY_LIMIT),
-    [matchingIPOs, search]
+  const filteredIPOs = useMemo(() => {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
+    return matchingIPOs.filter((ipo) => {
+      const normalizedType = ipo.type.trim().toUpperCase();
+      const matchesType = typeFilter === "ALL"
+        || (typeFilter === "MAINBOARD" && normalizedType === "MAINBOARD")
+        || (typeFilter === "SME" && normalizedType.includes("SME"));
+      if (!matchesType || !stageFilter) return matchesType;
+
+      if (stageFilter === "CLOSE_TODAY") {
+        const closeDate = parseIPODate(ipo.closeDate);
+        return closeDate?.getTime() === today.getTime();
+      }
+
+      return getIPOStatus(ipo) === stageFilter;
+    });
+  }, [matchingIPOs, stageFilter, typeFilter]);
+
+  const displayedIPOs = useMemo(
+    () => ipoView === "table" && !showAllIPOs
+      ? filteredIPOs.slice(0, DEFAULT_IPO_DISPLAY_LIMIT)
+      : filteredIPOs,
+    [filteredIPOs, ipoView, showAllIPOs]
   );
 return (
   <main className="min-h-screen bg-slate-950 text-white">
@@ -331,7 +348,7 @@ return (
     {/* HEADER */}
 <header className="sticky top-0 z-50 border-b border-slate-800 bg-slate-950/95 backdrop-blur">
 
-  <div className="mobile-safe-area mx-auto flex max-w-[1500px] items-center justify-between gap-5 px-5 py-5 max-lg:justify-start max-lg:gap-2 max-lg:py-3 max-sm:gap-1.5">
+  <div className="mobile-safe-area mx-auto flex max-w-[1500px] items-center justify-between gap-5 px-5 py-5 max-lg:justify-start max-lg:gap-2 max-lg:py-3 max-sm:gap-1.5 max-sm:py-2">
 
     <div className="relative">
 
@@ -339,7 +356,7 @@ return (
     onClick={()=>setMenuOpen(!menuOpen)}
     aria-label={menuOpen ? "Close navigation menu" : "Open navigation menu"}
     aria-expanded={menuOpen}
-    className="flex min-h-12 min-w-12 items-center justify-center rounded-lg p-2 text-2xl transition active:scale-95 hover:bg-slate-800"
+    className="flex min-h-12 min-w-12 items-center justify-center rounded-lg p-2 text-2xl transition active:scale-95 hover:bg-slate-800 max-sm:!min-h-10 max-sm:min-w-10"
   >
     ☰
   </button>
@@ -421,7 +438,7 @@ return (
 
   <button
     onClick={()=>setApplyOpen(!applyOpen)}
-    className="min-h-12 whitespace-nowrap rounded-lg bg-green-500 px-5 py-2.5 font-black text-slate-950 transition active:scale-95 hover:bg-green-400 max-sm:px-2 max-sm:text-[11px]"
+    className="min-h-12 whitespace-nowrap rounded-lg bg-green-500 px-5 py-2.5 font-black text-slate-950 transition active:scale-95 hover:bg-green-400 max-sm:!min-h-9 max-sm:px-2 max-sm:py-1.5 max-sm:text-[11px]"
   >
     Apply IPO
   </button>
@@ -479,7 +496,7 @@ return (
     onClick={()=>setContactOpen(!contactOpen)}
     aria-label={contactOpen ? "Close account and contact menu" : "Open account and contact menu"}
     aria-expanded={contactOpen}
-    className="flex min-h-12 min-w-12 items-center justify-center rounded-full border border-slate-700 p-2 transition active:scale-95 hover:border-green-400"
+      className="flex min-h-12 min-w-12 items-center justify-center rounded-full border border-slate-700 p-2 transition active:scale-95 hover:border-green-400 max-sm:!min-h-10 max-sm:min-w-10"
   >
     👤
   </button>
@@ -570,7 +587,7 @@ return (
 
   {/* MOBILE/EXTRA MENU */}
   {menuOpen && (
-    <div className="mobile-drawer mobile-safe-area border-t border-slate-800 bg-slate-950 px-5 py-5 max-lg:fixed max-lg:inset-x-0 max-lg:top-[73px] max-lg:z-50 max-lg:h-[calc(100dvh-73px)] max-lg:overflow-y-auto lg:static">
+    <div className="mobile-drawer mobile-safe-area border-t border-slate-800 bg-slate-950 px-5 py-5 max-lg:fixed max-lg:inset-x-0 max-lg:top-[73px] max-lg:z-50 max-lg:h-[calc(100dvh-73px)] max-lg:overflow-y-auto max-sm:top-[57px] max-sm:h-[calc(100dvh-57px)] lg:static">
 
       <div className="mb-4 md:hidden">
         <div className="relative">
@@ -701,6 +718,84 @@ return (
 
     <section className="mx-auto max-w-[1500px] px-5 py-10 max-md:px-3 max-md:py-7">
 
+      {!loading && !loadError && (
+        <div className="mb-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap gap-2" role="group" aria-label="Filter IPOs by type">
+              {(["ALL", "MAINBOARD", "SME"] as IPOTypeFilter[]).map((filter) => (
+                <button
+                  key={filter}
+                  type="button"
+                  aria-pressed={typeFilter === filter}
+                  onClick={() => {
+                    setTypeFilter(filter);
+                    setShowAllIPOs(false);
+                  }}
+                  className={`rounded-lg border px-4 py-2 text-xs font-black transition max-sm:!min-h-0 max-sm:py-1.5 ${
+                    typeFilter === filter
+                      ? filter === "MAINBOARD"
+                        ? "border-sky-500/40 bg-sky-500/20 text-sky-400"
+                        : filter === "SME"
+                          ? "border-yellow-500/40 bg-yellow-500/20 text-yellow-300"
+                          : "border-green-500 bg-green-500 text-slate-950"
+                      : "border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500"
+                  }`}
+                >
+                  {filter === "ALL" ? "All" : filter === "MAINBOARD" ? "Mainboard" : "SME"}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex gap-2" role="group" aria-label="Choose IPO view">
+              {(["grid", "table"] as IPOView[]).map((view) => (
+                <button
+                  key={view}
+                  type="button"
+                  aria-pressed={ipoView === view}
+                  onClick={() => {
+                    setIPOView(view);
+                    setShowAllIPOs(false);
+                  }}
+                  className={`rounded-lg border px-4 py-2 text-xs font-black transition max-sm:!min-h-0 max-sm:py-1.5 ${
+                    ipoView === view
+                      ? "border-green-500 bg-green-500 text-slate-950"
+                      : "border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500"
+                  }`}
+                >
+                  {view === "grid" ? "Grid" : "Table"}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Filter IPOs by status">
+            {([
+              ["UPCOMING", "Upcoming"],
+              ["OPEN", "Open"],
+              ["CLOSE_TODAY", "Close Today"],
+              ["LISTED", "Listed"],
+            ] as const).map(([filter, label]) => (
+              <button
+                key={filter}
+                type="button"
+                aria-pressed={stageFilter === filter}
+                onClick={() => {
+                  setStageFilter((current) => current === filter ? null : filter);
+                  setShowAllIPOs(false);
+                }}
+                className={`rounded-lg border px-4 py-2 text-xs font-black transition max-sm:!min-h-0 max-sm:py-1.5 ${
+                  stageFilter === filter
+                    ? `border ${badgeColor(filter === "CLOSE_TODAY" ? "CLOSED" : filter)}`
+                    : "border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       {loading ? (
 
         <div className="rounded-2xl border border-slate-800 bg-slate-900 p-10 text-center">
@@ -718,15 +813,18 @@ return (
       ) : displayedIPOs.length === 0 ? (
 
         <div className="rounded-2xl border border-slate-800 bg-slate-900 p-10 text-center text-slate-400">
-          {ipos.length === 0 ? "No IPOs are available right now." : "No IPOs match your search."}
+          {ipos.length === 0 ? "No IPOs are available right now." : "No IPOs match the selected filters."}
         </div>
 
       ) : (
 
         <>
-          <div className="grid min-w-0 gap-3 md:hidden">
+          <div className={`min-w-0 gap-3 md:grid-cols-2 xl:grid-cols-3 ${ipoView === "grid" ? "grid" : "hidden"}`}>
             {displayedIPOs.map((ipo) => {
-              const mobileStage = getMobileIPOStage(ipo);
+              const calculatedStatus = getIPOStatus(ipo);
+              const mobileStage = calculatedStatus === "CLOSED"
+                ? "Close"
+                : calculatedStatus.charAt(0) + calculatedStatus.slice(1).toLowerCase();
               const timelineItems = [
                 { label: "Upcoming", date: ipo.openDate, icon: MdEvent },
                 { label: "Open", date: ipo.openDate, icon: MdLockOpen },
@@ -840,7 +938,7 @@ return (
             })}
           </div>
 
-        <div className="mobile-table-shell hidden overflow-hidden rounded-2xl border border-slate-700 bg-slate-900 shadow-2xl md:block">
+        <div className={`mobile-table-shell overflow-hidden rounded-2xl border border-slate-700 bg-slate-900 shadow-2xl ${ipoView === "table" ? "block" : "hidden"}`}>
 
           <p className="border-b border-slate-800 px-4 py-2 text-xs font-bold text-slate-400 lg:hidden" aria-hidden="true">
             Swipe horizontally to view all IPO details →
@@ -858,49 +956,49 @@ return (
             data-mobile-table="home-ipos"
           >
 
-            <table className="w-full min-w-[1120px] max-lg:min-w-[820px]">
+            <table className="w-full min-w-[1120px] border-collapse max-lg:min-w-[820px]">
 
               <thead className="sticky top-0 bg-slate-950">
 
                 <tr className="border-b border-slate-700">
 
-                  <th className="px-[18px] py-4 text-left text-xs font-black uppercase text-slate-500 max-lg:sticky max-lg:left-0 max-lg:z-30 max-lg:bg-slate-950 max-lg:px-3 max-lg:py-3">
+                  <th className="border border-slate-700 px-[18px] py-4 text-left text-xs font-black uppercase text-slate-500 max-lg:sticky max-lg:left-0 max-lg:z-30 max-lg:bg-slate-950 max-lg:px-3 max-lg:py-3 max-sm:px-2 max-sm:py-2 max-sm:text-[10px]">
                     IPO NAME
                   </th>
 
-                  <th className="px-[18px] py-4 text-left text-xs font-black uppercase text-slate-500 max-lg:px-3 max-lg:py-3">
+                  <th className="border border-slate-700 px-[18px] py-4 text-left text-xs font-black uppercase text-slate-500 max-lg:px-3 max-lg:py-3 max-sm:px-2 max-sm:py-2 max-sm:text-[10px]">
                     TYPE
                   </th>
 
-                  <th className="px-[18px] py-4 text-left text-xs font-black uppercase text-slate-500 max-lg:hidden">
+                  <th className="border border-slate-700 px-[18px] py-4 text-left text-xs font-black uppercase text-slate-500 max-lg:hidden">
                     SENTIMENT
                   </th>
 
-                  <th className="px-[18px] py-4 text-left text-xs font-black uppercase text-slate-500 max-lg:px-3 max-lg:py-3">
+                  <th className="border border-slate-700 px-[18px] py-4 text-left text-xs font-black uppercase text-slate-500 max-lg:px-3 max-lg:py-3 max-sm:px-2 max-sm:py-2 max-sm:text-[10px]">
                     GMP
                   </th>
 
-                  <th className="px-[18px] py-4 text-left text-xs font-black uppercase text-slate-500 max-lg:px-3 max-lg:py-3">
+                  <th className="border border-slate-700 px-[18px] py-4 text-left text-xs font-black uppercase text-slate-500 max-lg:px-3 max-lg:py-3 max-sm:px-2 max-sm:py-2 max-sm:text-[10px]">
                     EST. GAIN
                   </th>
 
-                  <th className="px-[18px] py-4 text-left text-xs font-black uppercase text-slate-500">
+                  <th className="border border-slate-700 px-[18px] py-4 text-left text-xs font-black uppercase text-slate-500 max-sm:px-2 max-sm:py-2 max-sm:text-[10px]">
                     PRICE BAND
                   </th>
 
-                  <th className="px-[18px] py-4 text-left text-xs font-black uppercase text-slate-500">
+                  <th className="border border-slate-700 px-[18px] py-4 text-left text-xs font-black uppercase text-slate-500 max-sm:px-2 max-sm:py-2 max-sm:text-[10px]">
                     OPEN
                   </th>
 
-                  <th className="px-[18px] py-4 text-left text-xs font-black uppercase text-slate-500">
+                  <th className="border border-slate-700 px-[18px] py-4 text-left text-xs font-black uppercase text-slate-500 max-sm:px-2 max-sm:py-2 max-sm:text-[10px]">
                     CLOSE
                   </th>
 
-                  <th className="px-[18px] py-4 text-left text-xs font-black uppercase text-slate-500">
+                  <th className="border border-slate-700 px-[18px] py-4 text-left text-xs font-black uppercase text-slate-500 max-sm:px-2 max-sm:py-2 max-sm:text-[10px]">
                     SUBSCRIPTION
                   </th>
 
-                  <th className="px-[18px] py-4 text-left text-xs font-black uppercase text-slate-500 max-lg:hidden">
+                  <th className="border border-slate-700 px-[18px] py-4 text-left text-xs font-black uppercase text-slate-500 max-lg:hidden">
                     STATUS
                   </th>
 
@@ -912,17 +1010,18 @@ return (
 
                 {displayedIPOs.map((ipo) => {
                   const tableCTA = getHomeTableCTAState(ipo);
+                  const displayStatus = getIPOStatus(ipo);
 
                   return (
   <tr
     key={ipo.name}
     className="cursor-pointer border-b border-slate-800 transition-all duration-200 hover:bg-slate-800/70 hover:shadow-lg"
   >
-    <td className="px-[18px] py-5 max-lg:sticky max-lg:left-0 max-lg:z-10 max-lg:w-[180px] max-lg:min-w-[180px] max-lg:bg-slate-900 max-lg:px-3 max-lg:py-3">
+    <td className="border border-slate-700 px-[18px] py-5 max-lg:sticky max-lg:left-0 max-lg:z-20 max-lg:w-[180px] max-lg:min-w-[180px] max-lg:bg-slate-900 max-lg:px-3 max-lg:py-3 max-sm:w-[160px] max-sm:min-w-[160px] max-sm:px-2 max-sm:py-2">
       <div className="flex flex-col">
         <Link
           href={`/ipo/${ipo.slug || createSlug(ipo.name)}`}
-          className={`text-lg font-black leading-tight max-lg:text-sm ${
+          className={`text-lg font-black leading-tight max-lg:text-sm max-sm:text-xs ${
             ipo.type.toUpperCase() === "MAINBOARD"
               ? "text-sky-400"
               : ipo.type.toUpperCase() === "SME"
@@ -943,7 +1042,7 @@ return (
             target="_blank"
             rel="noopener noreferrer"
             onClick={(event) => event.stopPropagation()}
-            className="mt-2 w-fit rounded-lg bg-green-500 px-3 py-1.5 text-xs font-bold text-slate-950 transition hover:bg-green-400 max-lg:inline-flex max-lg:min-h-12 max-lg:items-center"
+            className="mt-2 w-fit rounded-lg bg-green-500 px-3 py-1.5 text-xs font-bold text-slate-950 transition hover:bg-green-400 max-lg:inline-flex max-lg:min-h-12 max-lg:items-center max-sm:mt-1 max-sm:!min-h-0 max-sm:py-1 max-sm:text-[10px]"
           >
             Apply IPO
           </a>
@@ -952,7 +1051,7 @@ return (
             type="button"
             disabled
             onClick={(event) => event.stopPropagation()}
-            className="mt-2 w-fit rounded-lg bg-green-500 px-3 py-1.5 text-xs font-bold text-slate-950 transition disabled:cursor-not-allowed disabled:opacity-60 max-lg:inline-flex max-lg:min-h-12 max-lg:items-center"
+            className="mt-2 w-fit rounded-lg bg-green-500 px-3 py-1.5 text-xs font-bold text-slate-950 transition disabled:cursor-not-allowed disabled:opacity-60 max-lg:inline-flex max-lg:min-h-12 max-lg:items-center max-sm:mt-1 max-sm:!min-h-0 max-sm:py-1 max-sm:text-[10px]"
           >
             Apply IPO
           </button>
@@ -961,7 +1060,7 @@ return (
             type="button"
             disabled
             onClick={(event) => event.stopPropagation()}
-            className="mt-2 w-fit rounded-lg bg-green-500 px-3 py-1.5 text-xs font-bold text-slate-950 transition disabled:cursor-not-allowed disabled:opacity-60 max-lg:inline-flex max-lg:min-h-12 max-lg:items-center"
+            className="mt-2 w-fit rounded-lg bg-green-500 px-3 py-1.5 text-xs font-bold text-slate-950 transition disabled:cursor-not-allowed disabled:opacity-60 max-lg:inline-flex max-lg:min-h-12 max-lg:items-center max-sm:mt-1 max-sm:!min-h-0 max-sm:py-1 max-sm:text-[10px]"
           >
             Apply Soon
           </button>
@@ -971,7 +1070,7 @@ return (
             target="_blank"
             rel="noopener noreferrer"
             onClick={(event) => event.stopPropagation()}
-            className="mt-2 w-fit rounded-lg bg-green-500 px-3 py-1.5 text-xs font-bold text-slate-950 transition hover:bg-green-400 max-lg:inline-flex max-lg:min-h-12 max-lg:items-center"
+            className="mt-2 w-fit rounded-lg bg-green-500 px-3 py-1.5 text-xs font-bold text-slate-950 transition hover:bg-green-400 max-lg:inline-flex max-lg:min-h-12 max-lg:items-center max-sm:mt-1 max-sm:!min-h-0 max-sm:py-1 max-sm:text-[10px]"
           >
             Allotment Status
           </a>
@@ -980,7 +1079,7 @@ return (
             type="button"
             disabled
             onClick={(event) => event.stopPropagation()}
-            className="mt-2 w-fit rounded-lg bg-green-500 px-3 py-1.5 text-xs font-bold text-slate-950 transition disabled:cursor-not-allowed disabled:opacity-60 max-lg:inline-flex max-lg:min-h-12 max-lg:items-center"
+            className="mt-2 w-fit rounded-lg bg-green-500 px-3 py-1.5 text-xs font-bold text-slate-950 transition disabled:cursor-not-allowed disabled:opacity-60 max-lg:inline-flex max-lg:min-h-12 max-lg:items-center max-sm:mt-1 max-sm:!min-h-0 max-sm:py-1 max-sm:text-[10px]"
           >
             Allotment Status
           </button>
@@ -989,7 +1088,7 @@ return (
             type="button"
             disabled
             onClick={(event) => event.stopPropagation()}
-            className="mt-2 w-fit rounded-lg bg-yellow-400 px-3 py-1.5 text-xs font-bold text-black transition disabled:cursor-not-allowed disabled:opacity-60 max-lg:inline-flex max-lg:min-h-12 max-lg:items-center"
+            className="mt-2 w-fit rounded-lg bg-yellow-400 px-3 py-1.5 text-xs font-bold text-black transition disabled:cursor-not-allowed disabled:opacity-60 max-lg:inline-flex max-lg:min-h-12 max-lg:items-center max-sm:mt-1 max-sm:!min-h-0 max-sm:py-1 max-sm:text-[10px]"
           >
             Allotment Soon
           </button>
@@ -997,49 +1096,49 @@ return (
       </div>
     </td>
 
-    <td className="px-[18px] py-5 max-lg:px-3 max-lg:py-3">
-      <span className={`rounded-full border px-3 py-2 text-xs font-black ${badgeColor(ipo.type)}`}>
+    <td className="border border-slate-700 px-[18px] py-5 max-lg:px-3 max-lg:py-3 max-sm:px-2 max-sm:py-2">
+      <span className={`rounded-full border px-3 py-2 text-xs font-black max-sm:px-2 max-sm:py-1 max-sm:text-[10px] ${badgeColor(ipo.type)}`}>
         {ipo.type}
       </span>
     </td>
 
-    <td className="px-[18px] py-5 max-lg:hidden">
+    <td className="border border-slate-700 px-[18px] py-5 max-lg:hidden">
       <span className={`rounded-full border px-3 py-2 text-xs font-black ${badgeColor(ipo.sentiment || "Neutral")}`}>
         {ipo.sentiment || "Neutral"}
       </span>
     </td>
 
-    <td className="px-[18px] py-5 max-lg:px-3 max-lg:py-3">
-      <span className="text-xl font-black text-green-400">
+    <td className="border border-slate-700 px-[18px] py-5 max-lg:px-3 max-lg:py-3 max-sm:px-2 max-sm:py-2">
+      <span className="text-xl font-black text-green-400 max-sm:text-base">
         {ipo.gmp || "--"}
       </span>
     </td>
 
-    <td className="px-[18px] py-5 max-lg:px-3 max-lg:py-3">
-      <span className="text-2xl font-bold text-green-400">
+    <td className="border border-slate-700 px-[18px] py-5 max-lg:px-3 max-lg:py-3 max-sm:px-2 max-sm:py-2">
+      <span className="text-2xl font-bold text-green-400 max-sm:text-lg">
         {ipo.listingGain || "--"}
       </span>
     </td>
 
-    <td className="whitespace-nowrap px-[18px] py-5 font-bold">
+    <td className="whitespace-nowrap border border-slate-700 px-[18px] py-5 font-bold max-sm:px-2 max-sm:py-2 max-sm:text-xs">
       {ipo.priceBand}
     </td>
 
-    <td className="whitespace-nowrap px-[18px] py-5 font-semibold">
+    <td className="whitespace-nowrap border border-slate-700 px-[18px] py-5 font-semibold max-sm:px-2 max-sm:py-2 max-sm:text-xs">
       {formatIPODate(ipo.openDate)}
     </td>
 
-    <td className="whitespace-nowrap px-[18px] py-5 font-semibold">
+    <td className="whitespace-nowrap border border-slate-700 px-[18px] py-5 font-semibold max-sm:px-2 max-sm:py-2 max-sm:text-xs">
       {formatIPODate(ipo.closeDate)}
     </td>
 
-    <td className="whitespace-nowrap px-[18px] py-5 font-bold">
+    <td className="whitespace-nowrap border border-slate-700 px-[18px] py-5 font-bold max-sm:px-2 max-sm:py-2 max-sm:text-xs">
       {ipo.subscription}
     </td>
 
-    <td className="px-[18px] py-5 max-lg:hidden">
-      <span className={`rounded-full border px-3 py-2 text-xs font-black ${badgeColor(ipo.status)}`}>
-        {ipo.status}
+    <td className="border border-slate-700 px-[18px] py-5 max-lg:hidden">
+      <span className={`rounded-full border px-3 py-2 text-xs font-black ${badgeColor(displayStatus)}`}>
+        {displayStatus}
       </span>
     </td>
   </tr>
@@ -1052,6 +1151,18 @@ return (
 </div>
 
 </div>
+
+        {ipoView === "table" && !showAllIPOs && filteredIPOs.length > DEFAULT_IPO_DISPLAY_LIMIT && (
+          <div className="mt-4 text-center">
+            <button
+              type="button"
+              onClick={() => setShowAllIPOs(true)}
+              className="rounded-lg border border-green-500/40 bg-green-500/15 px-5 py-3 text-sm font-black text-green-400 transition hover:bg-green-500/25"
+            >
+              View All IPOs →
+            </button>
+          </div>
+        )}
 
         </>
 

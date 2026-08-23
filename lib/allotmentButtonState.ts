@@ -3,10 +3,13 @@ import { getRegistrarLink } from "@/lib/registrarLinks";
 export type AllotmentButtonIPO = {
   openDate?: string;
   closeDate?: string;
+  listingDate?: string;
   allotmentDate?: string;
   registrar?: string;
   growwIPOUrl?: string;
 };
+
+export type IPOStatus = "UPCOMING" | "OPEN" | "CLOSED" | "LISTED";
 
 export type AllotmentButtonState =
   | { kind: "hidden" }
@@ -36,23 +39,61 @@ const monthIndexes: Record<string, number> = {
 };
 
 export function parseIPODate(value?: string): Date | null {
-  const match = value
-    ?.trim()
-    .toUpperCase()
-    .match(/^(\d{1,2})\s+([A-Z]{3})(?:\s+(\d{4}))?$/);
+  const input = value?.trim().toUpperCase();
+  if (!input) return null;
 
-  if (!match || monthIndexes[match[2]] === undefined) {
+  const isoMatch = input.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:T.*)?$/);
+  const numericMatch = input.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
+  const textMatch = input.match(/^(\d{1,2})[\s/-]+([A-Z]{3,9})[\s,/-]+(\d{4})$/);
+  const shortTextMatch = input.match(/^(\d{1,2})\s+([A-Z]{3})$/);
+
+  let year: number;
+  let month: number;
+  let day: number;
+
+  if (isoMatch) {
+    year = Number(isoMatch[1]);
+    month = Number(isoMatch[2]) - 1;
+    day = Number(isoMatch[3]);
+  } else if (numericMatch) {
+    year = Number(numericMatch[3]);
+    month = Number(numericMatch[2]) - 1;
+    day = Number(numericMatch[1]);
+  } else if (textMatch && monthIndexes[textMatch[2].slice(0, 3)] !== undefined) {
+    year = Number(textMatch[3]);
+    month = monthIndexes[textMatch[2].slice(0, 3)];
+    day = Number(textMatch[1]);
+  } else if (shortTextMatch && monthIndexes[shortTextMatch[2]] !== undefined) {
+    year = new Date().getFullYear();
+    month = monthIndexes[shortTextMatch[2]];
+    day = Number(shortTextMatch[1]);
+  } else {
     return null;
   }
 
-  const date = new Date(
-    Number(match[3] || new Date().getFullYear()),
-    monthIndexes[match[2]],
-    Number(match[1])
-  );
+  const date = new Date(year, month, day);
+  if (date.getFullYear() !== year || date.getMonth() !== month || date.getDate() !== day) {
+    return null;
+  }
   date.setHours(0, 0, 0, 0);
 
   return date;
+}
+
+export function getIPOStatus(
+  ipo: Pick<AllotmentButtonIPO, "openDate" | "closeDate" | "listingDate">,
+  currentDate = new Date(),
+): IPOStatus {
+  const today = new Date(currentDate);
+  today.setHours(0, 0, 0, 0);
+  const openDate = parseIPODate(ipo.openDate);
+  const closeDate = parseIPODate(ipo.closeDate);
+  const listingDate = parseIPODate(ipo.listingDate);
+
+  if (listingDate && today >= listingDate) return "LISTED";
+  if (closeDate && today > closeDate) return "CLOSED";
+  if (openDate && closeDate && today >= openDate && today <= closeDate) return "OPEN";
+  return "UPCOMING";
 }
 
 function todayAtMidnight() {

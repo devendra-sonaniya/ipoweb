@@ -1,11 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   getAllotmentButtonState,
+  parseIPODate,
   type AllotmentButtonIPO,
 } from "@/lib/allotmentButtonState";
 import { formatIPODate } from "@/lib/formatIPODate";
+import { DashboardFooter, DashboardHeader } from "@/app/components/DashboardChrome";
 
 type IPO = AllotmentButtonIPO & {
   name: string;
@@ -13,44 +15,15 @@ type IPO = AllotmentButtonIPO & {
   allotmentDate?: string;
   listingDate?: string;
   registrar?: string;
+  slug?: string;
+  type?: string;
 };
-
-const monthIndexes: Record<string, number> = {
-  JAN: 0,
-  FEB: 1,
-  MAR: 2,
-  APR: 3,
-  MAY: 4,
-  JUN: 5,
-  JUL: 6,
-  AUG: 7,
-  SEP: 8,
-  OCT: 9,
-  NOV: 10,
-  DEC: 11,
-};
-
-function listingDateValue(listingDate?: string) {
-  const match = listingDate
-    ?.trim()
-    .toUpperCase()
-    .match(/^(\d{1,2})\s+([A-Z]{3})(?:\s+(\d{4}))?$/);
-
-  if (!match || monthIndexes[match[2]] === undefined) {
-    return Number.MAX_SAFE_INTEGER;
-  }
-
-  return Date.UTC(
-    Number(match[3] || new Date().getFullYear()),
-    monthIndexes[match[2]],
-    Number(match[1])
-  );
-}
 
 export default function AllotmentStatusPage() {
   const [ipos, setIpos] = useState<IPO[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [allotmentTodayOnly, setAllotmentTodayOnly] = useState(false);
 
   useEffect(() => {
     async function loadIPOs() {
@@ -62,17 +35,7 @@ export default function AllotmentStatusPage() {
           throw new Error(data?.message || "Unable to load IPO allotment data.");
         }
 
-        setIpos(
-          data
-            .map((ipo: IPO, index: number) => ({ ipo, index }))
-            .sort(
-              (first: { ipo: IPO; index: number }, second: { ipo: IPO; index: number }) =>
-                listingDateValue(first.ipo.listingDate) -
-                  listingDateValue(second.ipo.listingDate) ||
-                first.index - second.index
-            )
-            .map(({ ipo }: { ipo: IPO }) => ipo)
-        );
+        setIpos(data);
       } catch (loadError) {
         setError(
           loadError instanceof Error
@@ -87,8 +50,17 @@ export default function AllotmentStatusPage() {
     loadIPOs();
   }, []);
 
+  const displayedIPOs = useMemo(() => {
+    if (!allotmentTodayOnly) return ipos;
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
+    return ipos.filter((ipo) => parseIPODate(ipo.allotmentDate)?.getTime() === today.getTime());
+  }, [allotmentTodayOnly, ipos]);
+
   return (
     <main className="min-h-screen bg-slate-950 text-white">
+      <DashboardHeader ipos={ipos} />
       <section className="border-b border-slate-800 bg-gradient-to-br from-slate-950 via-slate-900 to-blue-950">
         <div className="mx-auto max-w-[1500px] px-5 py-12 max-sm:px-4 max-sm:py-8">
           <p className="font-bold uppercase tracking-wider text-green-400">
@@ -104,6 +76,26 @@ export default function AllotmentStatusPage() {
       </section>
 
       <section className="mx-auto max-w-[1500px] px-5 py-10 max-sm:px-4 max-sm:py-8">
+        {!loading && !error && ipos.length > 0 && (
+          <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label="Filter IPO allotments">
+            <button
+              type="button"
+              aria-pressed={!allotmentTodayOnly}
+              onClick={() => setAllotmentTodayOnly(false)}
+              className={`rounded-lg border px-5 py-2.5 text-xs font-black transition ${!allotmentTodayOnly ? "border-green-500 bg-green-500 text-slate-950" : "border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500"}`}
+            >
+              ALL
+            </button>
+            <button
+              type="button"
+              aria-pressed={allotmentTodayOnly}
+              onClick={() => setAllotmentTodayOnly(true)}
+              className={`rounded-lg border px-5 py-2.5 text-xs font-black transition ${allotmentTodayOnly ? "border-green-500 bg-green-500 text-slate-950" : "border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500"}`}
+            >
+              ALLOTMENT TODAY
+            </button>
+          </div>
+        )}
         {loading ? (
           <div className="rounded-2xl border border-slate-800 bg-slate-900 p-10 text-center">
             Loading allotment status...
@@ -112,32 +104,32 @@ export default function AllotmentStatusPage() {
           <div className="rounded-2xl border border-red-500/30 bg-red-500/10 p-10 text-center text-red-200">
             {error}
           </div>
-        ) : ipos.length === 0 ? (
+        ) : displayedIPOs.length === 0 ? (
           <div className="rounded-2xl border border-slate-800 bg-slate-900 p-10 text-center text-slate-400">
-            No IPOs are available right now.
+            {ipos.length === 0 ? "No IPOs are available right now." : "No IPO allotments are scheduled for today."}
           </div>
         ) : (
           <div className="overflow-hidden rounded-2xl border border-slate-700 bg-slate-900 shadow-2xl">
             <div className="mobile-table-scroll overflow-x-auto">
-              <table className="min-w-[760px] w-full text-left">
+              <table className="w-full min-w-[760px] border-collapse text-left">
                 <thead className="bg-slate-950">
                   <tr className="border-b border-slate-700">
-                    <th className="px-6 py-5 text-xs font-black uppercase text-slate-500">
+                    <th className="border border-slate-700 px-6 py-5 text-xs font-black uppercase text-slate-500 max-md:sticky max-md:left-0 max-md:z-30 max-md:w-[180px] max-md:min-w-[180px] max-md:bg-slate-950">
                       IPO Name
                     </th>
-                    <th className="px-6 py-5 text-xs font-black uppercase text-slate-500">
+                    <th className="border border-slate-700 px-6 py-5 text-xs font-black uppercase text-slate-500">
                       Est. Listing Gain
                     </th>
-                    <th className="px-6 py-5 text-xs font-black uppercase text-slate-500">
+                    <th className="border border-slate-700 px-6 py-5 text-xs font-black uppercase text-slate-500">
                       Listing Date
                     </th>
-                    <th className="px-6 py-5 text-xs font-black uppercase text-slate-500">
+                    <th className="border border-slate-700 px-6 py-5 text-xs font-black uppercase text-slate-500">
                       Allotment Status
                     </th>
                   </tr>
                 </thead>
                 <tbody>
-                  {ipos.map((ipo) => {
+                  {displayedIPOs.map((ipo) => {
                     const allotmentButton = getAllotmentButtonState(ipo);
 
                     return (
@@ -145,16 +137,16 @@ export default function AllotmentStatusPage() {
                         key={ipo.name}
                         className="border-b border-slate-800 last:border-b-0 hover:bg-slate-800/70"
                       >
-                        <td className="px-6 py-5 text-lg font-black text-white">
+                        <td className="border border-slate-700 px-6 py-5 text-lg font-black text-white max-md:sticky max-md:left-0 max-md:z-20 max-md:w-[180px] max-md:min-w-[180px] max-md:bg-slate-900">
                           {ipo.name}
                         </td>
-                        <td className="px-6 py-5 font-bold text-green-400">
+                        <td className="border border-slate-700 px-6 py-5 font-bold text-green-400">
                           {ipo.listingGain || "--"}
                         </td>
-                        <td className="px-6 py-5 whitespace-nowrap text-slate-300">
+                        <td className="whitespace-nowrap border border-slate-700 px-6 py-5 text-slate-300">
                           {formatIPODate(ipo.listingDate, "--")}
                         </td>
-                        <td className="px-6 py-5">
+                        <td className="border border-slate-700 px-6 py-5">
                           {allotmentButton.kind === "available" ? (
                             <a
                               href={allotmentButton.url}
@@ -183,6 +175,7 @@ export default function AllotmentStatusPage() {
           </div>
         )}
       </section>
+      <DashboardFooter />
     </main>
   );
 }

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { DashboardFooter, DashboardHeader } from "@/app/components/DashboardChrome";
 import { getIPOsCollection } from "@/lib/ipoRepository";
 import { formatIPODate } from "@/lib/formatIPODate";
 
@@ -9,8 +10,11 @@ type IPO = {
   status: string;
   priceBand: string;
   gmp?: string;
+  listingGain?: string;
   openDate: string;
   closeDate: string;
+  listingDate?: string;
+  sentiment?: string;
 };
 
 function createSlug(name: string) {
@@ -23,8 +27,15 @@ function createSlug(name: string) {
 
 function typeBadgeColor(type: string) {
   return type.toUpperCase() === "MAINBOARD"
-    ? "border-blue-700 bg-blue-950 text-blue-200"
+    ? "border-sky-500/30 bg-sky-500/15 text-sky-400"
     : "border-yellow-500/30 bg-yellow-500/15 text-yellow-300";
+}
+
+function sentimentBadgeColor(sentiment: string) {
+  const value = sentiment.toUpperCase();
+  if (value === "BULLISH" || value === "POSITIVE") return "border-green-500/30 bg-green-500/15 text-green-400";
+  if (value === "BEARISH" || value === "NEGATIVE") return "border-red-500/30 bg-red-500/15 text-red-400";
+  return "border-yellow-500/30 bg-yellow-500/15 text-yellow-300";
 }
 
 async function getUpcomingIPOs(): Promise<IPO[]> {
@@ -45,6 +56,9 @@ async function getUpcomingIPOs(): Promise<IPO[]> {
             closeDate: 1,
             priceBand: 1,
             gmp: 1,
+            listingGain: 1,
+            listingDate: 1,
+            sentiment: 1,
           },
         }
       )
@@ -60,13 +74,10 @@ export default async function UpcomingIPOPage() {
   const ipos = await getUpcomingIPOs();
 
   return (
-    <main className="min-h-screen bg-slate-950 px-5 py-12 text-white max-sm:px-4 max-sm:py-8">
-      <div className="mx-auto max-w-[1200px]">
-        <Link href="/" className="font-bold text-green-400">
-          ← Back to Home
-        </Link>
-
-        <h1 className="mt-6 text-4xl font-black max-sm:text-3xl">
+    <main className="min-h-screen bg-slate-950 text-white">
+      <DashboardHeader ipos={ipos} />
+      <div className="mx-auto max-w-[1200px] px-5 py-12 max-sm:px-4 max-sm:py-8">
+        <h1 className="text-4xl font-black max-sm:text-3xl">
           Upcoming <span className="text-green-400">IPO</span>
         </h1>
 
@@ -78,27 +89,43 @@ export default async function UpcomingIPOPage() {
           </div>
         ) : (
           <div className="mt-8 overflow-hidden rounded-2xl border border-slate-700 bg-slate-900 shadow-2xl">
-            <div className="mobile-table-scroll overflow-x-auto">
-              <table className="w-full min-w-[800px]">
+            <div className="w-full max-md:overflow-x-auto">
+              <table className="w-full table-fixed border-collapse text-[10px] max-md:min-w-[900px] max-md:table-auto sm:text-xs lg:text-sm">
+                <colgroup>
+                  <col className="w-[18%]" />
+                  <col className="w-[10%]" />
+                  <col className="w-[11%]" />
+                  <col className="w-[9%]" />
+                  <col className="w-[12%]" />
+                  <col className="w-[16%]" />
+                  <col className="w-[12%]" />
+                  <col className="w-[12%]" />
+                </colgroup>
                 <thead className="bg-slate-950">
-                  <tr className="border-b border-slate-700">
-                    <th className="px-6 py-5 text-left text-xs font-black uppercase text-slate-500">
+                  <tr>
+                    <th className="border border-slate-700 px-1 py-3 text-left text-[8px] font-black uppercase leading-tight text-slate-500 max-md:sticky max-md:left-0 max-md:z-30 max-md:w-[180px] max-md:min-w-[180px] max-md:bg-slate-950 sm:px-2 sm:text-[9px] lg:px-3 lg:py-4 lg:text-xs">
                       IPO Name
                     </th>
-                    <th className="px-6 py-5 text-left text-xs font-black uppercase text-slate-500">
+                    <th className="border border-slate-700 px-1 py-3 text-left text-[8px] font-black uppercase leading-tight text-slate-500 sm:px-2 sm:text-[9px] lg:px-3 lg:py-4 lg:text-xs">
                       Type
                     </th>
-                    <th className="px-6 py-5 text-left text-xs font-black uppercase text-slate-500">
-                      Open Date
+                    <th className="border border-slate-700 px-1 py-3 text-left text-[8px] font-black uppercase leading-tight text-slate-500 sm:px-2 sm:text-[9px] lg:px-3 lg:py-4 lg:text-xs">
+                      Est. Gain %
                     </th>
-                    <th className="px-6 py-5 text-left text-xs font-black uppercase text-slate-500">
-                      Close Date
+                    <th className="border border-slate-700 px-1 py-3 text-left text-[8px] font-black uppercase leading-tight text-slate-500 sm:px-2 sm:text-[9px] lg:px-3 lg:py-4 lg:text-xs">
+                      GMP
                     </th>
-                    <th className="px-6 py-5 text-left text-xs font-black uppercase text-slate-500">
+                    <th className="border border-slate-700 px-1 py-3 text-left text-[8px] font-black uppercase leading-tight text-slate-500 sm:px-2 sm:text-[9px] lg:px-3 lg:py-4 lg:text-xs">
                       Price Band
                     </th>
-                    <th className="px-6 py-5 text-left text-xs font-black uppercase text-slate-500">
-                      GMP
+                    <th className="border border-slate-700 px-1 py-3 text-left text-[8px] font-black uppercase leading-tight text-slate-500 sm:px-2 sm:text-[9px] lg:px-3 lg:py-4 lg:text-xs">
+                      Open - Close Date
+                    </th>
+                    <th className="border border-slate-700 px-1 py-3 text-left text-[8px] font-black uppercase leading-tight text-slate-500 sm:px-2 sm:text-[9px] lg:px-3 lg:py-4 lg:text-xs">
+                      Listing Date
+                    </th>
+                    <th className="border border-slate-700 px-1 py-3 text-left text-[8px] font-black uppercase leading-tight text-slate-500 sm:px-2 sm:text-[9px] lg:px-3 lg:py-4 lg:text-xs">
+                      Sentiment
                     </th>
                   </tr>
                 </thead>
@@ -107,9 +134,9 @@ export default async function UpcomingIPOPage() {
                   {ipos.map((ipo) => (
                     <tr
                       key={ipo.name}
-                      className="border-b border-slate-800 transition hover:bg-slate-800/70"
+                      className="transition hover:bg-slate-800/70"
                     >
-                      <td className="px-6 py-6 font-black">
+                      <td className="border border-slate-700 px-1 py-3 font-black leading-tight [overflow-wrap:anywhere] max-md:sticky max-md:left-0 max-md:z-20 max-md:w-[180px] max-md:min-w-[180px] max-md:bg-slate-900 sm:px-2 lg:px-3 lg:py-4">
                         <Link
                           href={`/ipo/${ipo.slug || createSlug(ipo.name)}`}
                           className="transition hover:text-green-400"
@@ -117,24 +144,32 @@ export default async function UpcomingIPOPage() {
                           {ipo.name}
                         </Link>
                       </td>
-                      <td className="px-6 py-6 whitespace-nowrap">
+                      <td className="border border-slate-700 px-1 py-3 text-center sm:px-2 lg:px-3 lg:py-4">
                         <span
-                          className={`rounded-full border px-3 py-2 text-xs font-black ${typeBadgeColor(ipo.type)}`}
+                          className={`inline-block rounded-full border px-1 py-1 text-[7px] font-black leading-tight [overflow-wrap:anywhere] sm:text-[9px] lg:px-2 lg:text-xs ${typeBadgeColor(ipo.type)}`}
                         >
                           {ipo.type}
                         </span>
                       </td>
-                      <td className="px-6 py-6 font-bold whitespace-nowrap text-green-400">
-                        {formatIPODate(ipo.openDate)}
+                      <td className="border border-slate-700 px-1 py-3 text-center sm:px-2 lg:px-3 lg:py-4">
+                        <span className="text-2xl font-bold text-green-400">{ipo.listingGain || "--"}</span>
                       </td>
-                      <td className="px-6 py-6 font-bold whitespace-nowrap text-green-400">
-                        {formatIPODate(ipo.closeDate)}
+                      <td className="border border-slate-700 px-1 py-3 text-center font-black text-green-400 sm:px-2 lg:px-3 lg:py-4 lg:text-xl">
+                        {ipo.gmp || "--"}
                       </td>
-                      <td className="px-6 py-6 font-bold whitespace-nowrap">
-                        {ipo.priceBand || "-"}
+                      <td className="border border-slate-700 px-1 py-3 text-center font-bold leading-tight [overflow-wrap:anywhere] sm:px-2 lg:px-3 lg:py-4">
+                        {ipo.priceBand || "--"}
                       </td>
-                      <td className="px-6 py-6 font-bold whitespace-nowrap">
-                        {ipo.gmp || "-"}
+                      <td className="border border-slate-700 px-1 py-3 text-center font-semibold leading-tight sm:px-2 lg:px-3 lg:py-4">
+                        {formatIPODate(ipo.openDate, "--")} - {formatIPODate(ipo.closeDate, "--")}
+                      </td>
+                      <td className="border border-slate-700 px-1 py-3 text-center font-semibold leading-tight sm:px-2 lg:px-3 lg:py-4">
+                        {formatIPODate(ipo.listingDate, "--")}
+                      </td>
+                      <td className="border border-slate-700 px-1 py-3 text-center sm:px-2 lg:px-3 lg:py-4">
+                        <span className={`inline-block rounded-full border px-3 py-2 text-xs font-black max-sm:px-1 max-sm:py-1 max-sm:text-[7px] ${sentimentBadgeColor(ipo.sentiment || "Neutral")}`}>
+                          {ipo.sentiment || "Neutral"}
+                        </span>
                       </td>
                     </tr>
                   ))}
@@ -144,6 +179,7 @@ export default async function UpcomingIPOPage() {
           </div>
         )}
       </div>
+      <DashboardFooter />
     </main>
   );
 }

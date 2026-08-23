@@ -55,10 +55,10 @@ export default function IPOAllotmentStatusPage() {
         </p>
 
         <div className="mobile-table-scroll mt-8 overflow-x-auto rounded-2xl border border-slate-800">
-          <table className="w-full text-left">
+          <table className="w-full text-left max-md:min-w-[700px]">
             <thead className="bg-slate-900">
               <tr>
-                <th className="px-5 py-4">IPO Name</th>
+                <th className="px-5 py-4 max-md:sticky max-md:left-0 max-md:z-30 max-md:w-[180px] max-md:min-w-[180px] max-md:bg-slate-900">IPO Name</th>
                 <th className="px-5 py-4">Allotment Date</th>
                 <th className="px-5 py-4">Registrar</th>
                 <th className="px-5 py-4">Check Status</th>
@@ -71,7 +71,7 @@ export default function IPOAllotmentStatusPage() {
                   key={ipo.name}
                   className="border-t border-slate-800"
                 >
-                  <td className="px-5 py-4 font-semibold">
+                  <td className="px-5 py-4 font-semibold max-md:sticky max-md:left-0 max-md:z-20 max-md:w-[180px] max-md:min-w-[180px] max-md:bg-slate-950">
                     {ipo.name}
                   </td>
 

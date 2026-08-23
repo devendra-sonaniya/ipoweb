@@ -92,7 +92,7 @@ export default function ListedIPOPerformancePage() {
                     ].map((heading) => (
                       <th
                         key={heading}
-                        className="px-6 py-5 text-xs font-black uppercase text-slate-500"
+                        className={`px-6 py-5 text-xs font-black uppercase text-slate-500 ${heading === "IPO Name" ? "max-md:sticky max-md:left-0 max-md:z-30 max-md:w-[180px] max-md:min-w-[180px] max-md:bg-slate-950" : ""}`}
                       >
                         {heading}
                       </th>
@@ -112,7 +112,7 @@ export default function ListedIPOPerformancePage() {
                         key={ipo.name}
                         className="border-b border-slate-800 transition hover:bg-slate-800/70"
                       >
-                        <td className="px-6 py-6 font-black">{ipo.name}</td>
+                        <td className="px-6 py-6 font-black max-md:sticky max-md:left-0 max-md:z-20 max-md:w-[180px] max-md:min-w-[180px] max-md:bg-slate-900">{ipo.name}</td>
                         <td className="px-6 py-6">
                           <span
                             className={`rounded-full border px-3 py-2 text-xs font-black ${typeBadgeColor(ipo.type)}`}

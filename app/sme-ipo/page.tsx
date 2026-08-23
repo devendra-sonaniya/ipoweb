@@ -105,7 +105,7 @@ export default function SMEIPOPage() {
 
                 <thead className="bg-slate-950">
                   <tr className="border-b border-slate-700">
-                    <th className="px-6 py-5 text-left text-xs font-black uppercase text-slate-500">IPO NAME</th>
+                    <th className="px-6 py-5 text-left text-xs font-black uppercase text-slate-500 max-md:sticky max-md:left-0 max-md:z-30 max-md:w-[180px] max-md:min-w-[180px] max-md:bg-slate-950">IPO NAME</th>
                     <th className="px-6 py-5 text-left text-xs font-black uppercase text-slate-500">GMP</th>
                     <th className="px-6 py-5 text-left text-xs font-black uppercase text-slate-500">EST. GAIN</th>
                     <th className="px-6 py-5 text-left text-xs font-black uppercase text-slate-500">PRICE BAND</th>
@@ -121,7 +121,7 @@ export default function SMEIPOPage() {
                       key={ipo.name}
                       className="cursor-pointer border-b border-slate-800 transition hover:bg-slate-800/70"
                     >
-                      <td className="px-6 py-6 font-black">
+                      <td className="px-6 py-6 font-black max-md:sticky max-md:left-0 max-md:z-20 max-md:w-[180px] max-md:min-w-[180px] max-md:bg-slate-900">
                         <Link href={`/ipo/${ipo.slug || createSlug(ipo.name)}`}>
                           {ipo.name}
                         </Link>
