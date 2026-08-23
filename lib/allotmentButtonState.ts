@@ -1,6 +1,7 @@
 import { getRegistrarLink } from "@/lib/registrarLinks";
 
 export type AllotmentButtonIPO = {
+  status?: string;
   openDate?: string;
   closeDate?: string;
   listingDate?: string;
@@ -81,10 +82,10 @@ export function parseIPODate(value?: string): Date | null {
 }
 
 export function getIPOStatus(
-  ipo: Pick<AllotmentButtonIPO, "openDate" | "closeDate" | "listingDate">,
-  currentDate = new Date(),
+  ipo: Pick<AllotmentButtonIPO, "status" | "openDate" | "closeDate" | "listingDate">,
+  currentDate?: Date,
 ): IPOStatus {
-  const today = new Date(currentDate);
+  const today = currentDate ? new Date(currentDate) : getIndiaCalendarDate();
   today.setHours(0, 0, 0, 0);
   const openDate = parseIPODate(ipo.openDate);
   const closeDate = parseIPODate(ipo.closeDate);
@@ -92,8 +93,34 @@ export function getIPOStatus(
 
   if (listingDate && today >= listingDate) return "LISTED";
   if (closeDate && today > closeDate) return "CLOSED";
+  if (openDate && today < openDate) return "UPCOMING";
   if (openDate && closeDate && today >= openDate && today <= closeDate) return "OPEN";
+
+  const storedStatus = ipo.status?.trim().toUpperCase();
+  if (storedStatus === "UPCOMING" || storedStatus === "OPEN" || storedStatus === "CLOSED" || storedStatus === "LISTED") {
+    return storedStatus;
+  }
+
   return "UPCOMING";
+}
+
+function getIndiaCalendarDate() {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+  const values = Object.fromEntries(parts.map(({ type, value }) => [type, value]));
+
+  return new Date(Number(values.year), Number(values.month) - 1, Number(values.day));
+}
+
+export function isUpcomingIPO(
+  ipo: Pick<AllotmentButtonIPO, "status" | "openDate" | "closeDate" | "listingDate">,
+  currentDate = new Date(),
+) {
+  return getIPOStatus(ipo, currentDate) === "UPCOMING";
 }
 
 function todayAtMidnight() {

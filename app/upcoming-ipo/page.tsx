@@ -1,7 +1,9 @@
 import Link from "next/link";
+import { connection } from "next/server";
 import { DashboardFooter, DashboardHeader } from "@/app/components/DashboardChrome";
 import { getIPOsCollection } from "@/lib/ipoRepository";
 import { formatIPODate } from "@/lib/formatIPODate";
+import { isUpcomingIPO } from "@/lib/allotmentButtonState";
 
 type IPO = {
   name: string;
@@ -39,12 +41,14 @@ function sentimentBadgeColor(sentiment: string) {
 }
 
 async function getUpcomingIPOs(): Promise<IPO[]> {
+  await connection();
+
   try {
     const collection = await getIPOsCollection();
 
-    return await collection
+    const ipos = await collection
       .find(
-        { status: "UPCOMING" },
+        {},
         {
           projection: {
             _id: 0,
@@ -64,6 +68,8 @@ async function getUpcomingIPOs(): Promise<IPO[]> {
       )
       .sort({ _id: -1 })
       .toArray() as unknown as IPO[];
+
+    return ipos.filter((ipo) => isUpcomingIPO(ipo));
   } catch (error) {
     console.error("Unable to load upcoming IPOs.", error);
     return [];

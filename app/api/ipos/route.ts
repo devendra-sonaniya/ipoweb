@@ -16,6 +16,7 @@ export const runtime = "nodejs";
 type IPO = Record<string, unknown>;
 
 const IPO_TYPES = new Set(["MAINBOARD", "SME", "NSE SME", "BSE SME"]);
+const IPO_STATUSES = new Set(["OPEN", "UPCOMING", "CLOSED", "LISTED"]);
 const SUBSCRIPTION_EXCHANGES = new Set(["NSE", "BSE"]);
 const OFFICIAL_DOCUMENT_SOURCES = new Set([
   "DRHP",
@@ -60,6 +61,7 @@ function validatePartialChanges(changes: unknown): IPO | string {
 
 function normalizeAdminIPO(ipo: IPO): IPO | string {
   const type = typeof ipo.type === "string" ? ipo.type : "";
+  const status = typeof ipo.status === "string" ? ipo.status.trim().toUpperCase() : "";
   const subscriptionSource =
     typeof ipo.subscriptionSource === "string"
       ? ipo.subscriptionSource
@@ -76,6 +78,7 @@ function normalizeAdminIPO(ipo: IPO): IPO | string {
     typeof ipo.growwIPOUrl === "string" ? ipo.growwIPOUrl.trim() : "";
 
   if (type && !IPO_TYPES.has(type)) return "Invalid IPO type.";
+  if (status && !IPO_STATUSES.has(status)) return "Invalid IPO status.";
   if (subscriptionSource && !SUBSCRIPTION_EXCHANGES.has(subscriptionSource)) {
     return "Invalid subscription exchange.";
   }
@@ -99,6 +102,7 @@ function normalizeAdminIPO(ipo: IPO): IPO | string {
   return {
     ...ipo,
     type,
+    status,
     gmpSource: typeof ipo.gmpSource === "string" ? ipo.gmpSource : "",
     subscriptionSource,
     officialSource,
