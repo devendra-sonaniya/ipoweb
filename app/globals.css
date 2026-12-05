@@ -67,6 +67,41 @@ body {
   font-family: Arial, Helvetica, sans-serif;
 }
 
+/* Compact public IPO tables; preserve mobile scrolling and sticky cells. */
+@media (min-width: 1024px) {
+  [data-ipo-table-container] {
+    width: 85%;
+    max-width: 100%;
+    margin-inline: auto;
+  }
+  [data-ipo-table-container]:has(table > thead th:nth-child(6)), .ipo-table-toolbar {
+    width: 85vw;
+    max-width: none;
+    margin-inline: calc((100% - 85vw) / 2);
+  }
+  [data-ipo-table-container]:has(table > thead th:nth-child(6)) table {
+    width: 100%; min-width: 0; table-layout: fixed; font-size: 14px;
+  }
+  [data-ipo-table-container]:has(table > thead th:nth-child(6)) :is(th, td) {
+    min-width: 0; padding: 10px 6px; white-space: normal;
+    overflow-wrap: anywhere; font-size: 14px; line-height: 1.4;
+  }
+  [data-ipo-table-container]:has(table > thead th:nth-child(6)) thead th {
+    font-size: 12px; font-weight: 600;
+  }
+  [data-ipo-table-container]:has(table > thead th:nth-child(6)) :is(th, td):first-child { width: 19%; }
+  [data-ipo-table-container]:has(table > thead th:nth-child(6)) :is(th, td):nth-child(2) { width: 112px; }
+  [data-ipo-table-container]:has(table > thead th:nth-child(6)) tbody :is(th, td):first-child,
+  [data-ipo-table-container]:has(table > thead th:nth-child(6)) tbody :is(th, td):first-child a {
+    font-size: 15px; font-weight: 600;
+  }
+  [data-ipo-table-container]:has(table > thead th:nth-child(6)) td :is(span, a, button) {
+    max-width: 100%; white-space: normal; font-size: 14px; padding-inline: 4px;
+  }
+  .ipo-table-toolbar :is(button, a) { padding: 8px 12px; }
+
+}
+
 .mobile-scroll-top {
   display: none;
 }
@@ -130,12 +165,12 @@ body {
 
   .mobile-table-shell::before {
     left: 0;
-    background: linear-gradient(to right, rgb(15 23 42 / 0.85), transparent);
+    background: linear-gradient(to right, color-mix(in oklab, var(--color-slate-900) 85%, transparent), transparent);
   }
 
   .mobile-table-shell::after {
     right: 0;
-    background: linear-gradient(to left, rgb(15 23 42 / 0.9), transparent);
+    background: linear-gradient(to left, color-mix(in oklab, var(--color-slate-900) 90%, transparent), transparent);
   }
 
   .mobile-table-scroll {
@@ -147,14 +182,14 @@ body {
   }
 
   .mobile-table-scroll table {
-    min-width: 820px;
+    min-width: 960px;
   }
 
   .mobile-table-scroll thead th {
     position: sticky;
     top: 0;
     z-index: 15;
-    background: rgb(2 6 23);
+    background: var(--color-slate-950);
   }
 
   .mobile-table-scroll th,
@@ -212,4 +247,63 @@ body {
     animation: none;
     transition: none;
   }
+}
+
+/* Always-dark navy surfaces (homepage header, market strip) in both themes:
+   restores Tailwind's default palette for tokens that light mode remaps. */
+.ipoweb-navy {
+  color-scheme: dark;
+  --color-white: #fff;
+  --color-slate-100: oklch(96.8% 0.007 247.896);
+  --color-slate-200: oklch(92.9% 0.013 255.508);
+  --color-slate-300: oklch(86.9% 0.022 252.894);
+  --color-slate-400: oklch(70.4% 0.04 256.788);
+  --color-slate-500: oklch(55.4% 0.046 257.417);
+  --color-slate-600: oklch(44.6% 0.043 257.281);
+  --color-slate-700: oklch(37.2% 0.044 257.287);
+  --color-slate-800: oklch(27.9% 0.041 260.031);
+  --color-slate-900: oklch(20.8% 0.042 265.755);
+  --color-slate-950: oklch(12.9% 0.042 264.695);
+  --color-gray-300: oklch(87.2% 0.01 258.338);
+  --color-gray-400: oklch(70.7% 0.022 261.325);
+  --color-gray-700: oklch(37.3% 0.034 259.733);
+  --color-gray-800: oklch(27.8% 0.033 256.848);
+  --color-gray-900: oklch(21% 0.034 264.665);
+  --color-blue-300: oklch(80.9% 0.105 251.813);
+  --color-blue-500: oklch(62.3% 0.214 259.815);
+  --color-blue-600: oklch(54.6% 0.245 262.881);
+  --color-blue-700: oklch(48.8% 0.243 264.376);
+  --color-blue-950: oklch(28.2% 0.091 267.935);
+  --color-green-400: oklch(79.2% 0.209 151.711);
+  --color-green-500: oklch(72.3% 0.219 149.579);
+  --color-green-600: oklch(62.7% 0.194 149.214);
+  --color-green-700: oklch(52.7% 0.154 150.069);
+  --color-green-950: oklch(26.6% 0.065 152.934);
+  --color-red-200: oklch(88.5% 0.062 18.334);
+  --color-red-400: oklch(70.4% 0.191 22.216);
+  --color-red-500: oklch(63.7% 0.237 25.331);
+  --color-red-600: oklch(57.7% 0.245 27.325);
+  --color-yellow-300: oklch(90.5% 0.182 98.111);
+  --color-yellow-400: oklch(85.2% 0.199 91.936);
+  --color-yellow-500: oklch(79.5% 0.184 86.047);
+  color: #fff;
+}
+
+/* Today's IPO listings ticker: content is duplicated once, so -50% loops seamlessly. */
+@keyframes ipoweb-ticker {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+.ipoweb-ticker-track {
+  animation: ipoweb-ticker var(--ticker-duration, 40s) linear infinite;
+}
+.ipoweb-ticker:hover .ipoweb-ticker-track,
+.ipoweb-ticker:focus-within .ipoweb-ticker-track {
+  animation-play-state: paused;
+}
+/* Touch devices and reduced motion: no animation, native horizontal swipe instead. */
+@media (prefers-reduced-motion: reduce), (hover: none) {
+  .ipoweb-ticker { overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+  .ipoweb-ticker-track { animation: none; }
+  .ipoweb-ticker-clone { display: none; }
 }

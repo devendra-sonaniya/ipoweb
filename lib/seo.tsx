@@ -4,19 +4,6 @@ import type { ReactNode } from "react";
 export const SITE_URL = "https://ipoweb.in";
 export const SITE_NAME = "IPOWEB";
 
-const DEFAULT_KEYWORDS = [
-  "IPO",
-  "IPO GMP",
-  "upcoming IPO",
-  "Mainboard IPO",
-  "SME IPO",
-  "IPO calendar",
-  "IPO subscription",
-  "IPO allotment status",
-  "IPO financial analysis",
-  "India IPO",
-];
-
 type PageMetadataOptions = {
   title: string;
   description: string;
@@ -33,7 +20,6 @@ export function createPageMetadata({
   title,
   description,
   path,
-  keywords = [],
   index = true,
 }: PageMetadataOptions): Metadata {
   const canonical = absoluteUrl(path);
@@ -41,7 +27,6 @@ export function createPageMetadata({
   return {
     title,
     description,
-    keywords: [...new Set([...keywords, ...DEFAULT_KEYWORDS])],
     alternates: {
       canonical,
       languages: {

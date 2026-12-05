@@ -19,7 +19,7 @@ export type IPOExtractionResult = {
   pageCount?: number;
   fields: IPOExtractionField[];
   warnings: string[];
-  extractionMethod?: "AI_SEMANTIC" | "DETERMINISTIC_FALLBACK";
+  extractionMethod?: "AI_SEMANTIC";
   model?: string;
 };
 

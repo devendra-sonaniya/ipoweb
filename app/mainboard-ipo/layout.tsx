@@ -1,9 +1,9 @@
 import type { ReactNode } from "react";
 import { SeoPageLayout, createPageMetadata } from "@/lib/seo";
 
-const title = "Mainboard IPO – GMP, Subscription and IPO Details | IPOWEB";
+const title = "Mainboard IPO 2026 – GMP, Subscription & IPO List | IPOWEB";
 const description =
-  "Track Mainboard IPO GMP, subscription, price bands, dates, financial analysis and listing information on IPOWEB.";
+  "Track the Mainboard IPO list for 2026 with upcoming and current IPO GMP, subscription, allotment, price bands, dates and listing information.";
 
 export const metadata = createPageMetadata({
   title,

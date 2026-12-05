@@ -20,7 +20,7 @@ export const IPO_IMPORT_FIELD_NAMES = [
   "peer2PAT", "peer2EPS", "peer2PE", "peer2MarketCap", "peer2ROE", "peer2RONW", "peer2DebtEquity",
   "peer2TotalAssets", "peer3Name", "peer3Revenue", "peer3PAT", "peer3EPS", "peer3PE",
   "peer3MarketCap", "peer3ROE", "peer3RONW", "peer3DebtEquity", "peer3TotalAssets", "companyAddress", "companyOverview",
-  "businessModel", "objectsOfIssue", "businessRisk", "gmpHistory",
+  "businessModel", "objectsOfIssue", "businessRisk", "gmpHistory", "isin",
 ] as const;
 
 export type IPOImportFieldName = (typeof IPO_IMPORT_FIELD_NAMES)[number];

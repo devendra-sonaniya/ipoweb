@@ -6,17 +6,19 @@ declare global {
   var __mongoClientPromise: Promise<MongoClient> | undefined;
 }
 
-const uri = process.env.MONGODB_URI;
-const dbName = process.env.MONGODB_DB;
+export class MongoConfigurationError extends Error {}
 
-if (!uri || !dbName) {
-  throw new Error("MongoDB is not configured. Set MONGODB_URI and MONGODB_DB.");
+function getConfiguration() {
+  const mongoUri = process.env.MONGODB_URI;
+  const mongoDbName = process.env.MONGODB_DB;
+  if (!mongoUri || !mongoDbName) {
+    throw new MongoConfigurationError("MongoDB is not configured. Set MONGODB_URI and MONGODB_DB.");
+  }
+  return { mongoUri, mongoDbName };
 }
 
-const mongoUri: string = uri;
-const mongoDbName: string = dbName;
-
 function getConnectionMetadata() {
+  const { mongoUri, mongoDbName } = getConfiguration();
   const scheme = mongoUri.match(/^([^:]+):/)?.[1] ?? "unknown";
   const authority = mongoUri
     .replace(/^mongodb(?:\+srv)?:\/\//i, "")
@@ -59,6 +61,7 @@ function getSafeErrorDetails(error: unknown) {
 // Do not pass TLS options here. The connection string is the single source of
 // truth for TLS configuration and its `ssl=true` setting remains intact.
 function getMongoClient(): Promise<MongoClient> {
+  const { mongoUri } = getConfiguration();
   if (!globalThis.__mongoClientPromise) {
     const reusingClient = Boolean(globalThis.__mongoClient);
     const client = (globalThis.__mongoClient ??= new MongoClient(mongoUri));
@@ -89,6 +92,7 @@ function getMongoClient(): Promise<MongoClient> {
 }
 
 export async function connectToDatabase(): Promise<Db> {
+  const { mongoDbName } = getConfiguration();
   const client = await getMongoClient();
   return client.db(mongoDbName);
 }

@@ -1,153 +1,76 @@
-"use client";
-
 import Link from "next/link";
-import { useEffect, useState } from "react";
-import { formatIPODate } from "@/lib/formatIPODate";
+import { DashboardFooter, DashboardHeader } from "@/app/components/DashboardChrome";
+import CategoryIPOExplorer from "@/app/components/ipo/CategoryIPOExplorer";
+import { buildMainboardRows, isSME, type MainboardFilters, type MainboardStatusFilter } from "@/lib/mainboardView";
+import { getMainboardPageIPOs } from "@/lib/publicIPOs";
 
-type IPO = {
-  name: string;
-  slug?: string;
-  type: string;
-  status: string;
-  priceBand: string;
-  gmp: string;
-  listingGain: string;
-  subscription: string;
-  openDate: string;
-  closeDate: string;
-};
+const STATUSES: MainboardStatusFilter[] = ["OPEN", "CLOSE_TODAY", "UPCOMING", "LISTED", "CLOSED"];
 
-function createSlug(name: string) {
-  return name
-    .toLowerCase()
-    .trim()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
+function initialFilters(q: { status?: string; year?: string; q?: string }): MainboardFilters {
+  return {
+    status: STATUSES.includes(q.status as MainboardStatusFilter) ? (q.status as MainboardStatusFilter) : "ALL",
+    year: /^\d{4}$/.test(q.year ?? "") ? Number(q.year) : "ALL",
+    query: (q.q ?? "").slice(0, 100),
+  };
 }
 
-function badgeColor(value: string) {
-  const text = value.toUpperCase();
+const FEATURES = [
+  ["📋", "SME IPOs", "NSE Emerge and BSE SME issues with price band, lot size, minimum investment and dates from IPOWEB's IPO records."],
+  ["📊", "Subscription", "Overall subscription as recorded; figures marked “NSE only” are synced from NSE and may be delayed."],
+  ["📈", "Listing Performance", "Listing gain is calculated only from the recorded issue price and actual listing price."],
+  ["📄", "Source Documents", "Each IPO page links its DRHP / RHP where the document link is available."],
+] as const;
 
-  if (text === "OPEN") {
-    return "bg-green-500/15 text-green-400 border-green-500/30";
-  }
-  if (text === "CLOSED") {
-    return "bg-red-500/15 text-red-400 border-red-500/30";
-  }
-  if (text === "LISTED") {
-    return "bg-blue-500/15 text-blue-300 border-blue-500/30";
-  }
-
-  return "bg-yellow-500/15 text-yellow-300 border-yellow-500/30";
-}
-
-export default function SMEIPOPage() {
-  const [ipos, setIpos] = useState<IPO[]>([]);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    async function load() {
-      try {
-        const res = await fetch("/api/ipos", {
-          cache: "no-store",
-        });
-
-        const data = await res.json();
-
-        const list = Array.isArray(data) ? data : [];
-
-        setIpos(
-          list.filter(
-            (ipo: IPO) =>
-              ipo.type?.toUpperCase() === "SME"
-          )
-        );
-      } catch {
-        setIpos([]);
-      } finally {
-        setLoading(false);
-      }
-    }
-
-    load();
-  }, []);
+export default async function SMEIPOPage({ searchParams }: { searchParams: Promise<{ status?: string; year?: string; q?: string }> }) {
+  const query = await searchParams;
+  const todayISO = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  const ipos = await getMainboardPageIPOs("SME");
+  const rows = ipos ? buildMainboardRows(ipos, new Date(`${todayISO}T00:00:00`), isSME) : [];
+  const headerIPOs = (ipos ?? []).map(({ name, slug, type }) => ({ name, slug, type }));
 
   return (
-    <main className="min-h-screen bg-slate-950 px-5 py-12 text-white max-sm:px-4 max-sm:py-8">
-      <div className="mx-auto max-w-[1450px]">
+    <main className="min-h-screen bg-slate-950 text-white">
+      <DashboardHeader ipos={headerIPOs} />
+      <section className="ipoweb-navy bg-[#0b1736]">
+        <div className="mx-auto max-w-[1500px] px-5 pb-6 pt-8 max-md:px-3">
+          <nav aria-label="Breadcrumb" className="text-sm text-slate-400">
+            <Link href="/" className="hover:text-green-400">Home</Link> <span aria-hidden="true">›</span> SME IPOs
+          </nav>
+          <h1 className="mt-3 text-3xl font-black tracking-tight sm:text-4xl">SME <span className="text-green-400">IPOs</span></h1>
+          <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-300 sm:text-base">Track SME IPOs across Open, Upcoming, Listed and Closed categories.</p>
+          <p className="mt-2 max-w-3xl text-xs leading-5 text-slate-400">SME IPOs usually have larger lot sizes and a higher minimum investment than Mainboard IPOs — check both before applying.</p>
+        </div>
+      </section>
 
-        <Link href="/" className="font-bold text-green-400">
-          ← Back to Home
-        </Link>
+      {ipos === null ? (
+        <div className="mx-auto max-w-[1500px] px-5 py-10 max-md:px-3">
+          <p role="alert" className="rounded-xl border border-red-500/40 bg-slate-900 p-8 text-center font-bold text-red-300">SME IPO data is temporarily unavailable. Please try again shortly.</p>
+        </div>
+      ) : rows.length === 0 ? (
+        <div className="mx-auto max-w-[1500px] px-5 py-10 max-md:px-3">
+          <p className="rounded-xl border border-slate-700/60 bg-slate-900 p-8 text-center text-slate-400">No SME IPOs available right now.</p>
+        </div>
+      ) : (
+        <CategoryIPOExplorer rows={rows} initial={initialFilters(query)} label="SME" archiveHref="/ipo-listing?type=SME" showMinimumInvestment />
+      )}
 
-        <h1 className="mt-6 text-4xl font-black max-sm:text-3xl">
-          SME <span className="text-green-400">IPO</span>
-        </h1>
+      <section aria-label="About this page" className="mx-auto max-w-[1500px] px-5 pb-8 max-md:px-3">
+        <ul className="grid gap-3 rounded-xl border border-slate-700/60 bg-slate-900 p-4 shadow-sm sm:grid-cols-2 lg:grid-cols-4">
+          {FEATURES.map(([icon, title, text]) => (
+            <li key={title} className="flex gap-3">
+              <span aria-hidden="true" className="text-xl">{icon}</span>
+              <span><span className="block text-sm font-black">{title}</span><span className="text-xs leading-5 text-slate-400">{text}</span></span>
+            </li>
+          ))}
+        </ul>
+      </section>
 
-        <p className="mt-3 text-slate-400">
-          All SME IPOs listed on BSE SME / NSE SME.
-        </p>
-
-        {loading ? (
-          <div className="mt-10 rounded-2xl border border-slate-800 bg-slate-900 p-10 text-center">
-            Loading SME IPOs...
-          </div>
-        ) : ipos.length === 0 ? (
-          <div className="mt-10 rounded-2xl border border-slate-800 bg-slate-900 p-10 text-center text-slate-400">
-            No SME IPOs available right now.
-          </div>
-        ) : (
-          <div className="mt-8 overflow-hidden rounded-2xl border border-slate-700 bg-slate-900 shadow-2xl">
-
-            <div className="mobile-table-scroll overflow-x-auto">
-
-              <table className="w-full min-w-[1100px]">
-
-                <thead className="bg-slate-950">
-                  <tr className="border-b border-slate-700">
-                    <th className="px-6 py-5 text-left text-xs font-black uppercase text-slate-500 max-md:sticky max-md:left-0 max-md:z-30 max-md:w-[180px] max-md:min-w-[180px] max-md:bg-slate-950">IPO NAME</th>
-                    <th className="px-6 py-5 text-left text-xs font-black uppercase text-slate-500">GMP</th>
-                    <th className="px-6 py-5 text-left text-xs font-black uppercase text-slate-500">EST. GAIN</th>
-                    <th className="px-6 py-5 text-left text-xs font-black uppercase text-slate-500">PRICE BAND</th>
-                    <th className="px-6 py-5 text-left text-xs font-black uppercase text-slate-500">OPEN</th>
-                    <th className="px-6 py-5 text-left text-xs font-black uppercase text-slate-500">CLOSE</th>
-                    <th className="px-6 py-5 text-left text-xs font-black uppercase text-slate-500">STATUS</th>
-                  </tr>
-                </thead>
-
-                <tbody>
-                  {ipos.map((ipo) => (
-                    <tr
-                      key={ipo.name}
-                      className="cursor-pointer border-b border-slate-800 transition hover:bg-slate-800/70"
-                    >
-                      <td className="px-6 py-6 font-black max-md:sticky max-md:left-0 max-md:z-20 max-md:w-[180px] max-md:min-w-[180px] max-md:bg-slate-900">
-                        <Link href={`/ipo/${ipo.slug || createSlug(ipo.name)}`}>
-                          {ipo.name}
-                        </Link>
-                      </td>
-                      <td className="px-6 py-6 text-xl font-black text-green-400">{ipo.gmp || "--"}</td>
-                      <td className="px-6 py-6 font-bold text-green-400">{ipo.listingGain || "--"}</td>
-                      <td className="px-6 py-6 font-bold whitespace-nowrap">{ipo.priceBand}</td>
-                      <td className="px-6 py-6 whitespace-nowrap">{formatIPODate(ipo.openDate)}</td>
-                      <td className="px-6 py-6 whitespace-nowrap">{formatIPODate(ipo.closeDate)}</td>
-                      <td className="px-6 py-6">
-                        <span className={`rounded-full border px-3 py-2 text-xs font-black ${badgeColor(ipo.status)}`}>
-                          {ipo.status}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-
-              </table>
-
-            </div>
-
-          </div>
-        )}
-
-      </div>
+      <nav aria-label="Related IPO pages" className="mx-auto flex max-w-[1500px] flex-wrap gap-3 px-5 pb-10 max-md:px-3">
+        {[["SME IPO GMP", "/ipo-gmp"], ["SME IPO Subscription", "/ipo-subscription?type=SME"], ["SME IPO Allotment", "/ipo-allotment-status"], ["Mainboard IPOs", "/mainboard-ipo"]].map(([label, href]) => (
+          <Link key={href} href={href} className="rounded-lg border border-slate-700 px-4 py-2 text-sm font-bold hover:border-green-400 hover:text-green-400">{label}</Link>
+        ))}
+      </nav>
+      <DashboardFooter />
     </main>
   );
 }

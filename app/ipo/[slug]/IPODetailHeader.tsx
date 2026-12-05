@@ -7,10 +7,11 @@ import { brokerLinks } from "@/lib/brokerLinks";
 
 const navigation = [
   { href: "/", label: "Home" },
-  { href: "/gmp", label: "IPO GMP" },
+  { href: "/ipo-gmp", label: "IPO GMP" },
   { href: "/mainboard-ipo", label: "Mainboard IPO" },
   { href: "/sme-ipo", label: "SME IPO" },
   { href: "/upcoming-ipo", label: "Upcoming IPO" },
+  { href: "/market-news", label: "Market News" },
   { href: "/allotment-status", label: "Allotment Status", accent: true },
 ] as const;
 

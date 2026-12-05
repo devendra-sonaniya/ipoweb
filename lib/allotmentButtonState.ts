@@ -155,9 +155,11 @@ export function getAllotmentButtonState(
 }
 
 export function getHomeTableCTAState(
-  ipo: AllotmentButtonIPO
+  ipo: AllotmentButtonIPO,
+  currentDate?: Date,
 ): HomeTableCTAState {
-  const today = todayAtMidnight();
+  const today = currentDate ? new Date(currentDate) : todayAtMidnight();
+  today.setHours(0, 0, 0, 0);
   const openDate = parseIPODate(ipo.openDate);
   const closeDate = parseIPODate(ipo.closeDate);
 

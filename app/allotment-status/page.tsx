@@ -7,6 +7,7 @@ import {
   type AllotmentButtonIPO,
 } from "@/lib/allotmentButtonState";
 import { formatIPODate } from "@/lib/formatIPODate";
+import { deriveGMPMetrics } from "@/lib/homepageIPO";
 import { DashboardFooter, DashboardHeader } from "@/app/components/DashboardChrome";
 
 type IPO = AllotmentButtonIPO & {
@@ -17,6 +18,9 @@ type IPO = AllotmentButtonIPO & {
   registrar?: string;
   slug?: string;
   type?: string;
+  priceBand?: string;
+  gmp?: string;
+  gmpHistory?: Array<{ date: string; value: string }>;
 };
 
 export default function AllotmentStatusPage() {
@@ -35,7 +39,10 @@ export default function AllotmentStatusPage() {
           throw new Error(data?.message || "Unable to load IPO allotment data.");
         }
 
-        setIpos(data);
+        setIpos(data.map((ipo: IPO) => {
+          const metrics = deriveGMPMetrics(ipo);
+          return { ...ipo, listingGain: metrics.estimatedGain || ipo.listingGain };
+        }));
       } catch (loadError) {
         setError(
           loadError instanceof Error
@@ -109,7 +116,7 @@ export default function AllotmentStatusPage() {
             {ipos.length === 0 ? "No IPOs are available right now." : "No IPO allotments are scheduled for today."}
           </div>
         ) : (
-          <div className="overflow-hidden rounded-2xl border border-slate-700 bg-slate-900 shadow-2xl">
+          <div data-ipo-table-container className="overflow-hidden rounded-2xl border border-slate-700 bg-slate-900 shadow-2xl">
             <div className="mobile-table-scroll overflow-x-auto">
               <table className="w-full min-w-[760px] border-collapse text-left">
                 <thead className="bg-slate-950">

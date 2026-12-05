@@ -1,6 +1,7 @@
 import "server-only";
 
-import { GoogleGenAI } from "@google/genai";
+import OpenAI from "openai";
+import { IPO_ENGINE_MODEL } from "@/lib/ipoEngine";
 import { IPO_IMPORT_FIELD_NAMES, IPO_IMPORT_FIELD_SET } from "@/lib/ipoImportFields";
 import type { IPOExtractionField, IPOExtractionInputType, IPOExtractionResult } from "@/lib/ipoTextExtractor";
 
@@ -14,8 +15,7 @@ type AIItem = {
   reason: string;
 };
 
-export const GEMINI_IPO_EXTRACTION_MODEL = process.env.GEMINI_IPO_EXTRACTION_MODEL || "gemini-3.5-flash";
-const GEMINI_TIMEOUT_MS = 120_000;
+const EXTRACTION_TIMEOUT_MS = 120_000;
 const NUMERIC_FIELDS: ReadonlySet<string> = new Set(IPO_IMPORT_FIELD_NAMES.filter((field) =>
   !["type", "issueType"].includes(field) &&
   /(?:price|gain|subscription|size|lot|shares|amount|holding|allocation|revenue|profit|discount|cap|value|eps|ratio|equity|assets|growth|reservation|valuation|roe|roce|ronw|margin|pat|pe)$/i.test(field)
@@ -166,18 +166,17 @@ export function validateAIExtraction(items: unknown, pages: SourcePage[]): { fie
 export async function extractIPOFieldsWithAI(
   pages: SourcePage[], inputType: IPOExtractionInputType
 ): Promise<IPOExtractionResult> {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) throw new Error("GEMINI_API_KEY is not configured.");
-  const ai = new GoogleGenAI({ apiKey });
+  const apiKey = process.env.OPENAI_API_KEY;
+  if (!apiKey) throw new Error("OPENAI_API_KEY is not configured.");
+  const ai = new OpenAI({ apiKey, baseURL: "https://api.openai.com/v1", maxRetries: 0, timeout: EXTRACTION_TIMEOUT_MS });
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), GEMINI_TIMEOUT_MS);
+  const timeout = setTimeout(() => controller.abort(), EXTRACTION_TIMEOUT_MS);
   try {
-    const response = await ai.models.generateContent({
-        model: GEMINI_IPO_EXTRACTION_MODEL,
-        contents: pages.map((page) => `${page.page ? `[PAGE ${page.page}]\n` : ""}${page.text}`).join("\n\n"),
-        config: {
-          abortSignal: controller.signal,
-          systemInstruction: [
+    const response = await ai.responses.create({
+        model: IPO_ENGINE_MODEL,
+        store: false,
+        input: pages.map((page) => `${page.page ? `[PAGE ${page.page}]\n` : ""}${page.text}`).join("\n\n"),
+        instructions: [
           "Extract IPO data only from the supplied source. Never use model knowledge, infer facts, browse, or fabricate.",
           "Return only explicitly supported values. If absent, omit the field. If ambiguous, return an empty value with POTENTIALLY_AMBIGUOUS and explain why.",
             "Map narrative sentences and tables semantically to the listed IPOWEB fields; do not require conventional labels such as IPO Name or Price Band.",
@@ -192,8 +191,7 @@ export async function extractIPOFieldsWithAI(
           "sourceSnippet must be a short verbatim excerpt that supports the value. sourcePage must be its page number for PDF input, otherwise null.",
           "For gmpHistory, encode the value as a JSON string containing an array of objects with string date and value properties.",
           ].join(" "),
-          responseMimeType: "application/json",
-          responseJsonSchema: {
+        text: { format: { type: "json_schema", name: "ipo_source_extraction", strict: true, schema: {
               type: "object", additionalProperties: false, required: ["fields"],
               properties: {
                 fields: {
@@ -212,15 +210,14 @@ export async function extractIPOFieldsWithAI(
                   },
                 },
               },
-          },
-        },
-    });
-    if (!response.text) throw new Error("Gemini response contained no structured output text.");
-    const parsed = JSON.parse(response.text) as { fields?: unknown };
+          } } },
+    }, { signal: controller.signal });
+    if (response.status !== "completed" || !response.output_text) throw new Error("Astra response contained no completed structured output.");
+    const parsed = JSON.parse(response.output_text) as { fields?: unknown };
     const validated = validateAIExtraction(parsed.fields, pages);
     return {
       inputType, pageCount: inputType === "PDF" ? pages.length : undefined,
-      ...validated, extractionMethod: "AI_SEMANTIC", model: GEMINI_IPO_EXTRACTION_MODEL,
+      ...validated, extractionMethod: "AI_SEMANTIC", model: IPO_ENGINE_MODEL,
     };
   } finally {
     clearTimeout(timeout);

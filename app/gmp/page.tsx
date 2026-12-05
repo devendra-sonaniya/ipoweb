@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { FaInstagram, FaTelegramPlane, FaWhatsapp, FaYoutube } from "react-icons/fa";
-import { FaXTwitter } from "react-icons/fa6";
+import { FaXTwitter, FaLinkedin } from "react-icons/fa6";
 import { formatIPODate } from "@/lib/formatIPODate";
 import { brokerLinks } from "@/lib/brokerLinks";
 import { profileContactLinks } from "@/lib/profileContactLinks";
@@ -32,7 +32,7 @@ const filters: IPOFilter[] = ["ALL", "MAINBOARD", "SME"];
 
 const primaryNavigation = [
   { href: "/", label: "Home" },
-  { href: "/gmp", label: "IPO GMP" },
+  { href: "/ipo-gmp", label: "IPO GMP" },
   { href: "/mainboard-ipo", label: "Mainboard IPO" },
   { href: "/sme-ipo", label: "SME IPO" },
   { href: "/upcoming-ipo", label: "Upcoming IPO" },
@@ -52,7 +52,7 @@ const subscribeToTheme = (onStoreChange: () => void) => {
 };
 
 const getCurrentTheme = () => document.documentElement.classList.contains("dark");
-const getServerTheme = () => true;
+const getServerTheme = () => false;
 
 function createSlug(name: string) {
   return name
@@ -146,7 +146,7 @@ export default function GMPPage() {
               </p>
             </div>
 
-            <div className="mt-4 overflow-hidden rounded-2xl border border-slate-700 bg-slate-900 shadow-2xl">
+            <div data-ipo-table-container className="mt-4 overflow-hidden rounded-2xl border border-slate-700 bg-slate-900 shadow-2xl">
               <div className="w-full max-md:overflow-x-auto">
                 <table className="w-full table-fixed border-collapse text-[11px] max-md:min-w-[1000px] max-md:table-auto sm:text-xs lg:text-sm">
                   <colgroup>
@@ -453,11 +453,12 @@ function HomepageHeader({ ipos }: { ipos: IPO[] }) {
 
 function HomepageFooter() {
   const footerSocials = [
-    { name: "Telegram", href: socialLinks.telegram, Icon: FaTelegramPlane, className: "cursor-pointer text-sky-400 transition hover:scale-110" },
+    { name: "Instagram", href: socialLinks.instagram, Icon: FaInstagram, className: "cursor-pointer transition hover:scale-110" },
     { name: "YouTube", href: socialLinks.youtube, Icon: FaYoutube, className: "cursor-pointer text-red-600 transition hover:scale-110" },
     { name: "WhatsApp", href: socialLinks.whatsapp, Icon: FaWhatsapp, className: "cursor-pointer text-green-500 transition hover:scale-110" },
-    { name: "Instagram", href: socialLinks.instagram, Icon: FaInstagram, className: "cursor-pointer transition hover:scale-110" },
+    { name: "Telegram", href: socialLinks.telegram, Icon: FaTelegramPlane, className: "cursor-pointer text-sky-400 transition hover:scale-110" },
     { name: "X", href: socialLinks.x, Icon: FaXTwitter, className: "cursor-pointer transition hover:scale-110" },
+    { name: "LinkedIn", href: socialLinks.LinkedIn, Icon: FaLinkedin, className: "cursor-pointer transition hover:scale-110" },
   ];
 
   return (
@@ -475,7 +476,7 @@ function HomepageFooter() {
             <h3 className="mb-5 text-lg font-black">Quick Links</h3>
             <div className="space-y-3 text-slate-400">
               <Link href="/">Home</Link><br />
-              <Link href="/gmp">IPO GMP</Link><br />
+              <Link href="/ipo-gmp">IPO GMP</Link><br />
               <Link href="/mainboard-ipo">Mainboard IPO</Link><br />
               <Link href="/sme-ipo">SME IPO</Link><br />
               <Link href="/ipo-news">IPO News</Link>

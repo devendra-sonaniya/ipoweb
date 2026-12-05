@@ -1,9 +1,9 @@
 import type { ReactNode } from "react";
 import { SeoPageLayout, createPageMetadata } from "@/lib/seo";
 
-const title = "IPO Allotment Status and Registrar Links | IPOWEB";
+const title = "IPO Allotment Status Today – Check Registrar Links | IPOWEB";
 const description =
-  "Find IPO allotment dates and official registrar links to check your latest IPO allotment status.";
+  "Check IPO allotment status today, find IPO allotment dates and open official registrar links using your application details.";
 
 export const metadata = createPageMetadata({
   title,

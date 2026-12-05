@@ -1,202 +1,74 @@
-"use client";
-
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
 import { DashboardFooter, DashboardHeader } from "@/app/components/DashboardChrome";
-import { getIPOStatus, parseIPODate } from "@/lib/allotmentButtonState";
-import { formatIPODate } from "@/lib/formatIPODate";
+import { buildMainboardRows, type MainboardFilters, type MainboardStatusFilter } from "@/lib/mainboardView";
+import { getMainboardPageIPOs } from "@/lib/publicIPOs";
+import CategoryIPOExplorer from "@/app/components/ipo/CategoryIPOExplorer";
 
-type IPO = {
-  name: string;
-  slug?: string;
-  type: string;
-  status: string;
-  priceBand: string;
-  gmp: string;
-  listingGain: string;
-  subscription: string;
-  openDate: string;
-  closeDate: string;
-  listingDate?: string;
-  sentiment?: string;
-};
+const STATUSES: MainboardStatusFilter[] = ["OPEN", "CLOSE_TODAY", "UPCOMING", "LISTED", "CLOSED"];
 
-type IPOFilter = "ALL" | "UPCOMING" | "OPEN" | "CLOSE_TODAY" | "LISTED";
-
-const filters: { value: IPOFilter; label: string }[] = [
-  { value: "ALL", label: "All" },
-  { value: "UPCOMING", label: "Upcoming" },
-  { value: "OPEN", label: "Open" },
-  { value: "CLOSE_TODAY", label: "Close Today" },
-  { value: "LISTED", label: "Listed" },
-];
-
-function createSlug(name: string) {
-  return name
-    .toLowerCase()
-    .trim()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
+function initialFilters(q: { status?: string; year?: string; q?: string }): MainboardFilters {
+  return {
+    status: STATUSES.includes(q.status as MainboardStatusFilter) ? (q.status as MainboardStatusFilter) : "ALL",
+    year: /^\d{4}$/.test(q.year ?? "") ? Number(q.year) : "ALL",
+    query: (q.q ?? "").slice(0, 100),
+  };
 }
 
-function sentimentBadgeColor(value: string) {
-  const text = value.toUpperCase();
+const FEATURES = [
+  ["📋", "Mainboard IPOs", "Price band, lot size, issue size and dates for each Mainboard issue in IPOWEB's IPO records."],
+  ["📊", "Subscription", "Overall subscription as recorded; figures marked “NSE only” are synced from NSE and may be delayed."],
+  ["📈", "Listing Performance", "Listing gain is calculated only from the recorded issue price and actual listing price."],
+  ["📄", "Source Documents", "Each IPO page links its DRHP / RHP where the document link is available."],
+] as const;
 
-  if (text === "POSITIVE") {
-    return "bg-green-500/15 text-green-400 border-green-500/30";
-  }
-  if (text === "NEGATIVE") {
-    return "bg-red-500/15 text-red-400 border-red-500/30";
-  }
-  return "bg-yellow-500/15 text-yellow-300 border-yellow-500/30";
-}
-
-export default function MainboardIPOPage() {
-  const [ipos, setIpos] = useState<IPO[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [activeFilter, setActiveFilter] = useState<IPOFilter>("ALL");
-
-  useEffect(() => {
-    async function load() {
-      try {
-        const res = await fetch("/api/ipos", {
-          cache: "no-store",
-        });
-
-        const data = await res.json();
-
-        const list = Array.isArray(data) ? data : [];
-
-        setIpos(
-          list.filter(
-            (ipo: IPO) =>
-              ipo.type?.toUpperCase() === "MAINBOARD"
-          )
-        );
-      } catch {
-        setIpos([]);
-      } finally {
-        setLoading(false);
-      }
-    }
-
-    load();
-  }, []);
-
-  const filteredIPOs = useMemo(() => {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-
-    return ipos.filter((ipo) => {
-      if (activeFilter === "ALL") return true;
-
-      if (activeFilter === "CLOSE_TODAY") {
-        return parseIPODate(ipo.closeDate)?.getTime() === today.getTime();
-      }
-
-      return getIPOStatus(ipo) === activeFilter;
-    });
-  }, [activeFilter, ipos]);
+export default async function MainboardIPOPage({ searchParams }: { searchParams: Promise<{ status?: string; year?: string; q?: string }> }) {
+  const query = await searchParams;
+  const todayISO = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  const ipos = await getMainboardPageIPOs();
+  const rows = ipos ? buildMainboardRows(ipos, new Date(`${todayISO}T00:00:00`)) : [];
+  const headerIPOs = (ipos ?? []).map(({ name, slug, type }) => ({ name, slug, type }));
 
   return (
     <main className="min-h-screen bg-slate-950 text-white">
-      <DashboardHeader ipos={ipos} />
-      <div className="mx-auto max-w-[1450px] px-5 py-12 max-sm:px-4 max-sm:py-8">
-        <h1 className="text-4xl font-black max-sm:text-3xl">
-          Mainboard <span className="text-green-400">IPO</span>
-        </h1>
+      <DashboardHeader ipos={headerIPOs} />
+      <section className="ipoweb-navy bg-[#0b1736]">
+        <div className="mx-auto max-w-[1500px] px-5 pb-6 pt-8 max-md:px-3">
+          <nav aria-label="Breadcrumb" className="text-sm text-slate-400">
+            <Link href="/" className="hover:text-green-400">Home</Link> <span aria-hidden="true">›</span> Mainboard IPOs
+          </nav>
+          <h1 className="mt-3 text-3xl font-black tracking-tight sm:text-4xl">Mainboard <span className="text-green-400">IPOs</span></h1>
+          <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-300 sm:text-base">Track Mainboard IPOs across Open, Upcoming, Listed and Closed categories.</p>
+        </div>
+      </section>
 
-        <p className="mt-3 text-slate-400">
-          All mainboard IPOs listed on BSE / NSE.
-        </p>
+      {ipos === null ? (
+        <div className="mx-auto max-w-[1500px] px-5 py-10 max-md:px-3">
+          <p role="alert" className="rounded-xl border border-red-500/40 bg-slate-900 p-8 text-center font-bold text-red-300">Mainboard IPO data is temporarily unavailable. Please try again shortly.</p>
+        </div>
+      ) : rows.length === 0 ? (
+        <div className="mx-auto max-w-[1500px] px-5 py-10 max-md:px-3">
+          <p className="rounded-xl border border-slate-700/60 bg-slate-900 p-8 text-center text-slate-400">No Mainboard IPOs available right now.</p>
+        </div>
+      ) : (
+        <CategoryIPOExplorer rows={rows} initial={initialFilters(query)} label="Mainboard" archiveHref="/ipo-listing?type=MAINBOARD" />
+      )}
 
-        {loading ? (
-          <div className="mt-10 rounded-2xl border border-slate-800 bg-slate-900 p-10 text-center">
-            Loading Mainboard IPOs...
-          </div>
-        ) : ipos.length === 0 ? (
-          <div className="mt-10 rounded-2xl border border-slate-800 bg-slate-900 p-10 text-center text-slate-400">
-            No Mainboard IPOs available right now.
-          </div>
-        ) : (
-          <>
-            <div className="mt-8 flex flex-wrap gap-2" role="group" aria-label="Filter Mainboard IPOs by status">
-              {filters.map((filter) => (
-                <button
-                  key={filter.value}
-                  type="button"
-                  onClick={() => setActiveFilter(filter.value)}
-                  aria-pressed={activeFilter === filter.value}
-                  className={`rounded-lg border px-5 py-2.5 text-xs font-black transition ${
-                    activeFilter === filter.value
-                      ? "border-green-500 bg-green-500 text-slate-950"
-                      : "border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500"
-                  }`}
-                >
-                  {filter.label}
-                </button>
-              ))}
-            </div>
+      <section aria-label="About this page" className="mx-auto max-w-[1500px] px-5 pb-8 max-md:px-3">
+        <ul className="grid gap-3 rounded-xl border border-slate-700/60 bg-slate-900 p-4 shadow-sm sm:grid-cols-2 lg:grid-cols-4">
+          {FEATURES.map(([icon, title, text]) => (
+            <li key={title} className="flex gap-3">
+              <span aria-hidden="true" className="text-xl">{icon}</span>
+              <span><span className="block text-sm font-black">{title}</span><span className="text-xs leading-5 text-slate-400">{text}</span></span>
+            </li>
+          ))}
+        </ul>
+      </section>
 
-          <div className="mt-4 overflow-hidden rounded-2xl border border-slate-700 bg-slate-900 shadow-2xl">
-
-            <div className="mobile-table-scroll overflow-x-auto">
-
-              <table className="w-full min-w-[1100px]">
-
-                <thead className="bg-slate-950">
-                  <tr>
-                    <th className="border border-slate-700 px-6 py-5 text-left text-xs font-black uppercase text-slate-500 max-md:sticky max-md:left-0 max-md:z-30 max-md:w-[180px] max-md:min-w-[180px] max-md:bg-slate-950">IPO NAME</th>
-                    <th className="border border-slate-700 px-6 py-5 text-left text-xs font-black uppercase text-slate-500">EST. GAIN</th>
-                    <th className="border border-slate-700 px-6 py-5 text-left text-xs font-black uppercase text-slate-500">GMP</th>
-                    <th className="border border-slate-700 px-6 py-5 text-left text-xs font-black uppercase text-slate-500">PRICE BAND</th>
-                    <th className="border border-slate-700 px-6 py-5 text-left text-xs font-black uppercase text-slate-500">OPEN DATE</th>
-                    <th className="border border-slate-700 px-6 py-5 text-left text-xs font-black uppercase text-slate-500">CLOSE DATE</th>
-                    <th className="border border-slate-700 px-6 py-5 text-left text-xs font-black uppercase text-slate-500">LISTING DATE</th>
-                    <th className="border border-slate-700 px-6 py-5 text-left text-xs font-black uppercase text-slate-500">SENTIMENT</th>
-                  </tr>
-                </thead>
-
-                <tbody>
-                  {filteredIPOs.map((ipo) => (
-                    <tr
-                      key={ipo.name}
-                      className="cursor-pointer transition hover:bg-slate-800/70"
-                    >
-                      <td className="border border-slate-700 px-6 py-6 font-black max-md:sticky max-md:left-0 max-md:z-20 max-md:w-[180px] max-md:min-w-[180px] max-md:bg-slate-900">
-                        <Link href={`/ipo/${ipo.slug || createSlug(ipo.name)}`}>
-                          {ipo.name}
-                        </Link>
-                      </td>
-                      <td className="border border-slate-700 px-6 py-6 font-bold text-green-400">{ipo.listingGain || "--"}</td>
-                      <td className="border border-slate-700 px-6 py-6 text-xl font-black text-green-400">{ipo.gmp || "--"}</td>
-                      <td className="whitespace-nowrap border border-slate-700 px-6 py-6 font-bold">{ipo.priceBand || "--"}</td>
-                      <td className="whitespace-nowrap border border-slate-700 px-6 py-6">{formatIPODate(ipo.openDate)}</td>
-                      <td className="whitespace-nowrap border border-slate-700 px-6 py-6">{formatIPODate(ipo.closeDate)}</td>
-                      <td className="whitespace-nowrap border border-slate-700 px-6 py-6">{formatIPODate(ipo.listingDate, "--")}</td>
-                      <td className="border border-slate-700 px-6 py-6">
-                        <span className={`rounded-full border px-3 py-2 text-xs font-black ${sentimentBadgeColor(ipo.sentiment || "Neutral")}`}>
-                          {ipo.sentiment || "Neutral"}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-
-              </table>
-
-            </div>
-
-          </div>
-            {filteredIPOs.length === 0 && (
-              <p className="p-10 text-center text-slate-400">
-                No {filters.find((filter) => filter.value === activeFilter)?.label} Mainboard IPOs available right now.
-              </p>
-            )}
-          </>
-        )}
-
-      </div>
+      <nav aria-label="Related IPO pages" className="mx-auto flex max-w-[1500px] flex-wrap gap-3 px-5 pb-10 max-md:px-3">
+        {[["IPO GMP Today", "/ipo-gmp"], ["IPO Subscription", "/ipo-subscription"], ["Listed IPOs", "/ipo-listing"], ["SME IPOs", "/sme-ipo"]].map(([label, href]) => (
+          <Link key={href} href={href} className="rounded-lg border border-slate-700 px-4 py-2 text-sm font-bold hover:border-green-400 hover:text-green-400">{label}</Link>
+        ))}
+      </nav>
       <DashboardFooter />
     </main>
   );

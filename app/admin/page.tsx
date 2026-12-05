@@ -1,5 +1,10 @@
 "use client";
 
+import { readAPIResponse } from "@/lib/apiResponse";
+import IPOAIImporter from "./IPOAIImporter";
+import IPOQuickPaste from "./IPOQuickPaste";
+import AdminLogoutButton from "./AdminLogoutButton";
+import { adminFetch } from "@/lib/adminClient";
 import { ChangeEvent, FormEvent, useEffect, useState } from "react";
 import {
   IPO_DRAFT_MAX_FILE_SIZE,
@@ -11,7 +16,6 @@ import {
 import type { IPOExtractionResult } from "@/lib/ipoTextExtractor";
 import {
   buildApprovedPartialPatch,
-  buildPartialUpdateProposals,
   summarizePartialUpdate,
   type IPOPartialProposal,
   type PartialUpdateChoice,
@@ -47,6 +51,7 @@ type IPOForm = {
   registrar: string;
   allotmentLink: string;
   growwIPOUrl: string;
+  isin: string;
   financials: string;
   faceValue: string;
   drhpLink: string;
@@ -279,6 +284,7 @@ const initialForm: IPOForm = {
   registrar: "",
   allotmentLink: "",
   growwIPOUrl: "",
+  isin: "",
   financials: "",
   faceValue: "",
 
@@ -404,7 +410,6 @@ businessRisk: "",
 };
 
 export default function AdminPage() {
-  const [adminKey, setAdminKey] = useState("");
   const [form, setForm] = useState<IPOForm>(initialForm);
   const [ipos, setIpos] = useState<IPORecord[]>([]);
   const [saving, setSaving] = useState(false);
@@ -420,9 +425,6 @@ export default function AdminPage() {
   const [importPreview, setImportPreview] = useState<ImportPreview | null>(null);
   const [clearImportedEmptyFields, setClearImportedEmptyFields] = useState(false);
   const [importSaving, setImportSaving] = useState(false);
-  const [sourceText, setSourceText] = useState("");
-  const [pdfFile, setPdfFile] = useState<File | null>(null);
-  const [extracting, setExtracting] = useState(false);
   const [importStage, setImportStage] = useState<ImportStage>("PREVIEW");
   const [gmpHistoryEditText, setGmpHistoryEditText] = useState("[]");
   const [partialProposals, setPartialProposals] = useState<IPOPartialProposal[] | null>(null);
@@ -480,8 +482,6 @@ export default function AdminPage() {
 
   function resetImport() {
     setImportText("");
-    setSourceText("");
-    setPdfFile(null);
     setImportError("");
     setImportPreview(null);
     setClearImportedEmptyFields(false);
@@ -518,97 +518,6 @@ export default function AdminPage() {
     } catch (error) {
       setImportPreview(null);
       setImportError(error instanceof Error ? error.message : "Unable to preview this IPO draft.");
-    }
-  }
-
-  async function extractVerifiedSource(inputType: "TEXT" | "PDF") {
-    setExtracting(true);
-    setImportError("");
-    setImportPreview(null);
-
-    try {
-      if (!adminKey) throw new Error("Enter the Admin API key before extracting.");
-      if (inputType === "TEXT" && !sourceText.trim()) throw new Error("Paste verified IPO text before extracting.");
-      if (inputType === "PDF" && !pdfFile) throw new Error("Choose a PDF before extracting.");
-
-      const body = new FormData();
-      body.set("inputType", inputType);
-      if (inputType === "TEXT") body.set("text", sourceText);
-      if (inputType === "PDF" && pdfFile) body.set("file", pdfFile);
-
-      const response = await fetch("/api/ipos/extract", {
-        method: "POST",
-        headers: { Authorization: `Bearer ${adminKey}` },
-        body,
-      });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data?.message || "Unable to extract this source.");
-
-      const result = data as IPOExtractionResult;
-      const currentEditingIPO = editingName
-        ? ipos.find((ipo) => ipo.name === editingName) ?? null
-        : null;
-      const mappedFields = Object.fromEntries(
-        (Object.keys(initialForm) as (keyof IPOForm)[]).map((field) => [field, field === "gmpHistory" ? [] : ""])
-      ) as Record<string, ImportedIPOValue>;
-      const sourceFields: Record<string, string> = {};
-      const sourceLocations: Record<string, string> = {};
-      const fieldStates = Object.fromEntries(
-        Object.keys(initialForm).map((field) => [field, "EMPTY"])
-      ) as Record<string, ImportFieldState>;
-
-      for (const extracted of result.fields) {
-        if (!Object.hasOwn(mappedFields, extracted.field)) continue;
-        mappedFields[extracted.field] = extracted.state === "POPULATED" ? extracted.value : extracted.field === "gmpHistory" ? [] : "";
-        sourceFields[extracted.field] = extracted.source.label;
-        const location = inputType === "PDF" && extracted.source.page
-          ? `Page ${extracted.source.page}`
-          : "Pasted text";
-        sourceLocations[extracted.field] = extracted.source.snippet
-          ? `${location} — “${extracted.source.snippet.slice(0, 180)}”`
-          : location;
-        fieldStates[extracted.field] = extracted.state;
-      }
-
-      const normalizedFields = normalizeImportedFields(mappedFields);
-      const name = typeof normalizedFields.name === "string" ? normalizedFields.name : "";
-      const candidateSlug = createClientSlug(name);
-      const existingIPO = name ? ipos.find((ipo) =>
-        ipo.name.trim().toLowerCase() === name.trim().toLowerCase() ||
-        Boolean(candidateSlug && ipo.slug === candidateSlug)
-      ) ?? null : null;
-      const fieldsWithValues = Object.values(normalizedFields).filter((value) => !isImportedValueEmpty(value)).length;
-
-      if (currentEditingIPO) {
-        setPartialProposals(buildPartialUpdateProposals(
-          currentEditingIPO as unknown as Record<string, unknown>,
-          result.fields,
-          Object.keys(initialForm)
-        ));
-      } else {
-        setPartialProposals(null);
-      }
-
-      setImportPreview({
-        inputType,
-        mappedFields: normalizedFields,
-        sourceFields,
-        sourceLocations,
-        fieldStates,
-        originalFieldStates: { ...fieldStates },
-        warnings: result.warnings,
-        extractionMethod: result.extractionMethod,
-        extractionModel: result.model,
-        fieldsDetected: result.fields.length,
-        fieldsWithValues,
-        emptyFields: Object.keys(initialForm).length - fieldsWithValues,
-        existingIPO: currentEditingIPO ?? existingIPO,
-      });
-      setImportStage("PREVIEW");
-    } catch (error) {
-      setImportError(error instanceof Error ? error.message : "Unable to extract this source.");
-    } finally {
-      setExtracting(false);
     }
   }
 
@@ -776,12 +685,12 @@ export default function AdminPage() {
         if (!existing?.id || !existing.slug) throw new Error("Reload this IPO before applying additional data.");
         const changes = buildApprovedPartialPatch(partialProposals);
         if (Object.keys(changes).length === 0) throw new Error("Choose at least one new or edited value to save.");
-        const response = await fetch("/api/ipos", {
+        const response = await adminFetch("/api/ipos", {
           method: "PATCH",
-          headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminKey}` },
+          headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ id: existing.id, slug: existing.slug, changes }),
         });
-        const data = await response.json();
+        const data = await readAPIResponse<{ message?: string }>(response);
         if (!response.ok) throw new Error(data?.message || "Unable to apply approved IPO changes.");
         setMessage(`${existing.name} updated with ${Object.keys(changes).length} approved field changes.`);
         resetImport();
@@ -801,17 +710,16 @@ export default function AdminPage() {
         }
       }
 
-      const response = await fetch("/api/ipos", {
+      const response = await adminFetch("/api/ipos", {
         method: existing ? "PUT" : "POST",
         headers: {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${adminKey}`,
         },
         body: existing
           ? JSON.stringify({ originalName: existing.name, ipo })
           : JSON.stringify(ipo),
       });
-      const data = await response.json();
+      const data = await readAPIResponse<{ message?: string }>(response);
       if (!response.ok) throw new Error(data?.message || "Unable to import IPO data.");
 
       setMessage(existing ? `${ipo.name} updated from verified draft.` : `${ipo.name} imported from verified draft.`);
@@ -826,23 +734,21 @@ export default function AdminPage() {
 
   async function loadIPOs() {
     try {
-      const response = await fetch("/api/ipos", {
+      const response = await adminFetch("/api/ipos", {
         cache: "no-store",
       });
 
-      const data = await response.json();
-
-      if (Array.isArray(data)) {
-        setIpos(data);
-      }
+      const data = await readAPIResponse<IPORecord[]>(response);
+      if (!Array.isArray(data)) throw new Error("API returned an invalid IPO list.");
+      setIpos(data);
     } catch (error) {
       console.error("Unable to load IPOs:", error);
+      setMessage(error instanceof Error ? error.message : "Unable to load IPOs.");
     }
   }
 
   useEffect(() => {
     // Data loading completes asynchronously; state is not changed during setup.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     loadIPOs();
   }, []);
 
@@ -988,11 +894,10 @@ const formToSave: IPOForm = {
   listingGain: autoListingGain,
 };
 
-      const response = await fetch("/api/ipos", {
+      const response = await adminFetch("/api/ipos", {
         method: editingName ? "PUT" : "POST",
         headers: {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${adminKey}`,
         },
         body: editingName
           ? JSON.stringify({
@@ -1002,7 +907,7 @@ const formToSave: IPOForm = {
           : JSON.stringify(formToSave),
       });
 
-      const data = await response.json();
+      const data = await readAPIResponse<{ message?: string }>(response);
 
       if (!response.ok) {
         throw new Error(
@@ -1046,16 +951,15 @@ const formToSave: IPOForm = {
     }
 
     try {
-      const response = await fetch("/api/ipos", {
+      const response = await adminFetch("/api/ipos", {
         method: "DELETE",
         headers: {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${adminKey}`,
         },
         body: JSON.stringify({ name }),
       });
 
-      const data = await response.json();
+      const data = await readAPIResponse<{ message?: string }>(response);
 
       if (!response.ok) {
         throw new Error(
@@ -1127,80 +1031,17 @@ const formToSave: IPOForm = {
           Add, edit and manage complete IPO intelligence
           data.
         </p>
+        <div className="mt-3 flex flex-wrap items-center gap-4">
+          <a href="/admin/market-news" className="font-bold text-green-400 underline">Manage Market News →</a>
+          <a href="/admin/data-health" className="font-bold text-yellow-300 underline">IPO Data Health →</a>
+          <AdminLogoutButton className="rounded-lg border border-slate-600 px-4 py-1.5 text-sm font-bold text-slate-200 hover:border-green-400 disabled:opacity-50" />
+        </div>
 
-        <label className="mt-6 block font-bold">
-          Admin API key
-          <input
-            required
-            type="password"
-            autoComplete="current-password"
-            value={adminKey}
-            onChange={(event) => setAdminKey(event.target.value)}
-            className={`${inputClass} max-w-xl`}
-          />
-        </label>
+        <IPOAIImporter />
 
         <section className="mt-8 rounded-3xl border border-slate-700 bg-slate-900 p-6 max-sm:rounded-2xl max-sm:p-4">
-          <h2 className="text-2xl font-black text-green-400">
-            {editingName ? "IMPORT ADDITIONAL DATA" : "IMPORT VERIFIED IPO DATA"}
-          </h2>
-          <p className="mt-2 text-sm text-slate-300">
-            {editingName
-              ? `Update ${editingName} only with approved values explicitly present in the new source. Existing values are preserved by default.`
-              : "Extract only explicitly supplied values from verified text or a short PDF. Nothing is saved until you review the preview and confirm."}
-          </p>
-
-          <label className="mt-5 block font-bold">
-            Paste Verified IPO Text
-            <textarea
-              rows={10}
-              value={sourceText}
-              onChange={(event) => {
-                setSourceText(event.target.value);
-                setImportPreview(null);
-                setImportError("");
-              }}
-              className={inputClass}
-              placeholder={'IPO Name: Example Limited\nIPO Type: SME\nPrice Band: ₹100–₹110\nIssue Size: ₹50 Crore'}
-            />
-          </label>
-
-          <div className="mt-4 flex flex-wrap gap-3">
-            <button
-              type="button"
-              disabled={extracting}
-              onClick={() => extractVerifiedSource("TEXT")}
-              className="rounded-xl bg-green-500 px-5 py-3 font-black text-slate-950 disabled:opacity-50"
-            >
-              {extracting ? "Extracting..." : "Extract Text & Preview"}
-            </button>
-          </div>
-
-          <div className="mt-6 border-t border-slate-700 pt-6">
-            <label className="block font-bold">
-              Upload Verified IPO PDF
-              <input
-                type="file"
-                accept=".pdf,application/pdf"
-                onChange={(event) => {
-                  const file = event.target.files?.[0] ?? null;
-                  setPdfFile(file);
-                  setImportPreview(null);
-                  setImportError("");
-                }}
-                className={`${inputClass} file:mr-4 file:rounded-lg file:border-0 file:bg-green-500 file:px-4 file:py-2 file:font-black file:text-slate-950`}
-              />
-            </label>
-            <button
-              type="button"
-              disabled={extracting || !pdfFile}
-              onClick={() => extractVerifiedSource("PDF")}
-              className="mt-4 rounded-xl bg-green-500 px-5 py-3 font-black text-slate-950 disabled:opacity-50"
-            >
-              {extracting ? "Extracting..." : "Extract PDF & Preview"}
-            </button>
-          </div>
-
+          <h2 className="text-xl font-black text-green-400">Manual JSON import</h2>
+          <p className="mt-2 text-sm text-slate-400">For AI research, source links and pasted IPO data, use IPOWEB AI above.</p>
           <details className="mt-6 border-t border-slate-700 pt-5">
             <summary className="cursor-pointer font-bold text-slate-300">Advanced: JSON import</summary>
             <label className="mt-4 block font-bold">
@@ -1228,7 +1069,7 @@ const formToSave: IPOForm = {
             </div>
           </details>
 
-          {(sourceText || pdfFile || importText || importPreview) && (
+          {(importText || importPreview) && (
             <button type="button" onClick={resetImport} className="mt-5 rounded-xl border border-slate-600 px-5 py-3 font-black">
               Cancel Import
             </button>
@@ -1256,7 +1097,7 @@ const formToSave: IPOForm = {
               </p>
               {importPreview.inputType !== "JSON" && (
                 <p className={`mt-2 text-xs font-bold ${importPreview.extractionMethod === "AI_SEMANTIC" ? "text-green-400" : "text-yellow-300"}`}>
-                  Extraction: {importPreview.extractionMethod === "AI_SEMANTIC" ? `Gemini semantic${importPreview.extractionModel ? ` (${importPreview.extractionModel})` : ""}` : "Deterministic safety fallback — manually verify"}
+                  Extraction: GPT-6 Astra{importPreview.extractionModel ? ` (${importPreview.extractionModel})` : ""}
                 </p>
               )}
 
@@ -1402,7 +1243,7 @@ const formToSave: IPOForm = {
                   <>
                     <button
                       type="button"
-                      disabled={importSaving || !adminKey || (!partialProposals && (typeof importPreview.mappedFields.name !== "string" || !importPreview.mappedFields.name.trim()))}
+                      disabled={importSaving || (!partialProposals && (typeof importPreview.mappedFields.name !== "string" || !importPreview.mappedFields.name.trim()))}
                       onClick={saveImportedIPO}
                       className="rounded-xl bg-green-500 px-5 py-3 font-black text-slate-950 disabled:opacity-50"
                     >
@@ -1425,6 +1266,14 @@ const formToSave: IPOForm = {
           onSubmit={handleSubmit}
           className="mt-10 grid gap-5 rounded-3xl border border-slate-700 bg-slate-900 p-6 max-sm:mt-6 max-sm:rounded-2xl max-sm:p-4 md:grid-cols-2"
         >
+          <IPOQuickPaste
+            form={form as unknown as Record<string, unknown>}
+            defaults={initialForm as unknown as Record<string, unknown>}
+            editing={Boolean(editingName)}
+            onApply={(patch) => setForm((current) => ({ ...current, ...patch }))}
+            labelFor={fieldLabel}
+          />
+
           {editingName && (
             <div className="rounded-xl border border-yellow-500/40 bg-yellow-500/10 px-4 py-3 font-bold text-yellow-300 md:col-span-2">
               Edit Mode: {editingName}
@@ -1451,6 +1300,7 @@ const formToSave: IPOForm = {
           {adminField("registrar", "Registrar")}
           {adminField("allotmentLink", "Allotment Link", "url")}
           {adminField("growwIPOUrl", "Groww IPO Link", "url")}
+          {adminField("isin", "ISIN")}
 
           {adminSection("Subscription")}
           {adminField("qibSubscription", "QIB Subscription")}

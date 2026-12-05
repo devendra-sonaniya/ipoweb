@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { MongoServerError, ObjectId, type Db } from "mongodb";
-import { timingSafeEqual } from "node:crypto";
+import { adminAuthFailure } from "@/lib/adminAuth";
 import {
   createIPOSlug,
   ensureIPOSlugInfrastructure,
@@ -8,8 +8,11 @@ import {
   getUniqueIPOSlug,
 } from "@/lib/ipoRepository";
 import { connectToDatabase } from "@/lib/mongodb";
-import { IPO_IMPORT_FIELD_SET } from "@/lib/ipoImportFields";
+import { IPO_IMPORT_FIELD_NAMES, IPO_IMPORT_FIELD_SET } from "@/lib/ipoImportFields";
+import { ISIN_ERROR, mergeISIN, parseISINInput } from "@/lib/isin";
+import { stripSubscriptionMeta, subscriptionMetadataForUpdate } from "@/lib/subscriptionMeta";
 import { mergeGMPHistory } from "@/lib/ipoPartialUpdate";
+import { deriveGMPMetrics } from "@/lib/homepageIPO";
 
 export const runtime = "nodejs";
 
@@ -25,7 +28,12 @@ const OFFICIAL_DOCUMENT_SOURCES = new Set([
   "BSE",
   "SEBI",
 ]);
-const PARTIAL_DATE_FIELDS = new Set(["openDate", "closeDate", "allotmentDate", "listingDate", "refundDate", "dematCreditDate", "lastUpdated"]);
+// Public GET whitelist: IPO data fields only. Internal metadata (dataSources,
+// aiImport, oldSlugs, timestamps, subscription provenance) is never exposed.
+const PUBLIC_IPO_PROJECTION = Object.fromEntries(
+  [...IPO_IMPORT_FIELD_NAMES, "slug", "subscriptionScope"].map((field) => [field, 1])
+);
+const PARTIAL_DATE_FIELDS =new Set(["openDate", "closeDate", "allotmentDate", "listingDate", "refundDate", "dematCreditDate", "lastUpdated"]);
 
 function validISODate(value: string) {
   if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return !value;
@@ -49,6 +57,13 @@ function validatePartialChanges(changes: unknown): IPO | string {
       continue;
     }
     if (typeof value !== "string") return `Invalid value for ${field}.`;
+    if (field === "isin") {
+      // Optional: empty never erases a stored ISIN; malformed values are rejected.
+      const isin = parseISINInput(value);
+      if (isin === "INVALID") return ISIN_ERROR;
+      if (isin !== "EMPTY") validated.isin = isin;
+      continue;
+    }
     const trimmed = value.trim();
     if (field === "type" && trimmed && !IPO_TYPES.has(trimmed)) return "Invalid IPO type.";
     if (field === "subscriptionSource" && trimmed && !SUBSCRIPTION_EXCHANGES.has(trimmed)) return "Invalid subscription exchange.";
@@ -77,6 +92,9 @@ function normalizeAdminIPO(ipo: IPO): IPO | string {
   const growwIPOUrl =
     typeof ipo.growwIPOUrl === "string" ? ipo.growwIPOUrl.trim() : "";
 
+  const isin = parseISINInput(ipo.isin);
+  if (isin === "INVALID") return ISIN_ERROR;
+
   if (type && !IPO_TYPES.has(type)) return "Invalid IPO type.";
   if (status && !IPO_STATUSES.has(status)) return "Invalid IPO status.";
   if (subscriptionSource && !SUBSCRIPTION_EXCHANGES.has(subscriptionSource)) {
@@ -99,8 +117,11 @@ function normalizeAdminIPO(ipo: IPO): IPO | string {
     }
   }
 
+  const { isin: _incomingISIN, ...rest } = ipo;
+  void _incomingISIN;
   return {
-    ...ipo,
+    ...rest,
+    ...(isin === "EMPTY" ? {} : { isin }),
     type,
     status,
     gmpSource: typeof ipo.gmpSource === "string" ? ipo.gmpSource : "",
@@ -113,39 +134,7 @@ function normalizeAdminIPO(ipo: IPO): IPO | string {
   };
 }
 
-function authorizeAdmin(request: Request): NextResponse | null {
-  const expectedKey = process.env.ADMIN_API_KEY;
-
-  if (!expectedKey) {
-    console.error("[api/ipos] ADMIN_API_KEY is not configured");
-    return NextResponse.json(
-      { message: "Admin writes are not configured." },
-      { status: 503 }
-    );
-  }
-
-  const authorization = request.headers.get("authorization");
-  const suppliedKey = authorization?.startsWith("Bearer ")
-    ? authorization.slice("Bearer ".length)
-    : "";
-  const expected = Buffer.from(expectedKey);
-  const supplied = Buffer.from(suppliedKey);
-
-  if (
-    supplied.length !== expected.length ||
-    !timingSafeEqual(supplied, expected)
-  ) {
-    return NextResponse.json(
-      { message: "Unauthorized." },
-      {
-        status: 401,
-        headers: { "WWW-Authenticate": "Bearer" },
-      }
-    );
-  }
-
-  return null;
-}
+// Admin writes require a valid admin session (password login); see lib/adminAuth.ts.
 
 export async function GET() {
   let db: Db;
@@ -153,8 +142,6 @@ export async function GET() {
   try {
     await ensureIPOSlugInfrastructure();
     db = await connectToDatabase();
-    console.log("Connected to MongoDB");
-    console.log("Database:", process.env.MONGODB_DB);
   } catch (error) {
     console.error(error);
     return NextResponse.json(
@@ -176,7 +163,8 @@ export async function GET() {
 
   let cursor;
   try {
-    cursor = collection.find({});
+
+    cursor = collection.find({}, { projection: PUBLIC_IPO_PROJECTION });
   } catch (error) {
     console.error(error);
     return NextResponse.json(
@@ -210,7 +198,7 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-  const unauthorized = authorizeAdmin(request);
+  const unauthorized = await adminAuthFailure(request);
   if (unauthorized) return unauthorized;
 
   try {
@@ -297,7 +285,7 @@ export async function POST(request: Request) {
 }
 
 export async function PUT(request: Request) {
-  const unauthorized = authorizeAdmin(request);
+  const unauthorized = await adminAuthFailure(request);
   if (unauthorized) return unauthorized;
 
   try {
@@ -376,8 +364,14 @@ export async function PUT(request: Request) {
         ...(slug !== existingIPO.slug ? [existingIPO.slug] : []),
       ])
     ).filter((oldSlug): oldSlug is string => Boolean(oldSlug && oldSlug !== slug));
+    // replaceOne would drop a stored ISIN the form did not send: keep it unless a valid new one is given.
+    const isin = mergeISIN(existingIPO.isin, normalizedIPO.isin);
+    // Keep subscription provenance (time/scope/source) across admin saves; see lib/subscriptionMeta.ts.
+    const subscriptionMeta = subscriptionMetadataForUpdate(existingIPO, normalizedIPO, new Date());
     const ipoToUpdate = {
-      ...normalizedIPO,
+      ...stripSubscriptionMeta(normalizedIPO),
+      ...subscriptionMeta,
+      ...(isin ? { isin } : {}),
       name,
       slug,
       oldSlugs,
@@ -424,7 +418,7 @@ export async function PUT(request: Request) {
 }
 
 export async function PATCH(request: Request) {
-  const unauthorized = authorizeAdmin(request);
+  const unauthorized = await adminAuthFailure(request);
   if (unauthorized) return unauthorized;
 
   try {
@@ -462,6 +456,15 @@ export async function PATCH(request: Request) {
         changes.gmpHistory as Array<{ date: string; value: string }>
       );
     }
+    if (Array.isArray(approvedSet.gmpHistory) || typeof changes.priceBand === "string") {
+      const metrics = deriveGMPMetrics({
+        priceBand: typeof changes.priceBand === "string" ? changes.priceBand : existingIPO.priceBand,
+        gmp: existingIPO.gmp,
+        gmpHistory: approvedSet.gmpHistory ?? existingIPO.gmpHistory,
+      });
+      if (metrics.currentGMP) approvedSet.gmp = metrics.currentGMP;
+      if (metrics.estimatedGain) approvedSet.listingGain = metrics.estimatedGain;
+    }
     const result = await collection.updateOne(
       { _id, slug: existingIPO.slug },
       { $set: { ...approvedSet, updatedAt: new Date() } }
@@ -484,7 +487,7 @@ export async function PATCH(request: Request) {
 }
 
 export async function DELETE(request: Request) {
-  const unauthorized = authorizeAdmin(request);
+  const unauthorized = await adminAuthFailure(request);
   if (unauthorized) return unauthorized;
 
   try {

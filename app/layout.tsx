@@ -11,11 +11,13 @@ import {
 import "./globals.css";
 
 const geistSans = Geist({
+  preload: false,
   variable: "--font-geist-sans",
   subsets: ["latin"],
 });
 
 const geistMono = Geist_Mono({
+  preload: false,
   variable: "--font-geist-mono",
   subsets: ["latin"],
 });
@@ -31,10 +33,6 @@ export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   applicationName: "IPOWEB",
   category: "finance",
-  icons: {
-    icon: [{ url: "/favicon.ico", type: "image/x-icon" }],
-    shortcut: "/favicon.ico",
-  },
   ...createPageMetadata({
     title: homeTitle,
     description: homeDescription,
@@ -61,17 +59,18 @@ const globalStructuredData = [
     "@id": `${SITE_URL}/#organization`,
     name: "IPOWEB",
     url: `${SITE_URL}/`,
+    logo: `${SITE_URL}/icon.jpg`,
   },
 ];
 
 const themeInitializer = `
   try {
-    const theme = localStorage.getItem("ipoweb-theme") === "light" ? "light" : "dark";
+    const theme = localStorage.getItem("ipoweb-theme") === "dark" ? "dark" : "light";
     document.documentElement.classList.toggle("dark", theme === "dark");
     document.documentElement.dataset.theme = theme;
   } catch {
-    document.documentElement.classList.add("dark");
-    document.documentElement.dataset.theme = "dark";
+    document.documentElement.classList.remove("dark");
+    document.documentElement.dataset.theme = "light";
   }
 `;
 
@@ -83,13 +82,15 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${geistSans.variable} ${geistMono.variable} dark h-full antialiased`}
+      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
       suppressHydrationWarning
     >
       <body className="min-h-full flex flex-col">
-        <Script id="theme-initializer" strategy="beforeInteractive">
-          {themeInitializer}
-        </Script>
+        <Script
+          id="theme-initializer"
+          strategy="beforeInteractive"
+          dangerouslySetInnerHTML={{ __html: themeInitializer }}
+        />
         <StructuredData data={globalStructuredData} />
         {children}
         <MobileEnhancements />

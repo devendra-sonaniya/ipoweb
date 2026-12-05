@@ -44,6 +44,14 @@ export function getRegistrarLink(registrar: string) {
   if (r.includes("beetal")) {
     return "https://www.beetalfinancial.com/";
   }
+  
+  if (r.includes("mudrarta")) {
+    return "https://mudrarta.com/";
+  }
+  
+  if (r.includes("mas")) {
+    return "https://www.masserv.com/opt.asp";
+  }
 
   return "#";
 }

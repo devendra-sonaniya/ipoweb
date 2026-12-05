@@ -1,9 +1,9 @@
 import type { ReactNode } from "react";
 import { SeoPageLayout, createPageMetadata } from "@/lib/seo";
 
-const title = "Upcoming IPOs – Mainboard and SME IPO List | IPOWEB";
+const title = "Upcoming IPO 2026 – Mainboard & SME IPOs in India | IPOWEB";
 const description =
-  "Discover upcoming Mainboard and SME IPOs with open dates, close dates, price bands and latest GMP on IPOWEB.";
+  "Discover upcoming IPOs in India for 2026, including the next Mainboard and SME IPO open dates, price bands, latest GMP and listing dates.";
 
 export const metadata = createPageMetadata({
   title,
