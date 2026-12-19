@@ -1,4 +1,5 @@
-import { DEFAULT_NEWS_AUTHOR, newsRequirementIssues, parseNewsFields, type FieldIssue, type NewsFields, type NewsFieldsInput } from "@/lib/marketNews/schema";
+import { DEFAULT_NEWS_AUTHOR, emptyNewsFields, newsRequirementIssues, parseNewsFields, type FieldIssue, type NewsFields, type NewsFieldsInput } from "@/lib/marketNews/schema";
+import { editableSeo } from "@/lib/marketNews/seo";
 
 /**
  * Pure form logic for the News Admin editor (one FormState is the single source of truth for
@@ -10,26 +11,27 @@ export type FormState = {
   title: string; slug: string; category: string; summary: string; content: string;
   tagsText: string; highlightsText: string; relatedText: string;
   sourceName: string; sourceUrl: string; author: string; seoTitle: string; seoDescription: string;
+  /** Empty = generated automatically on save. Secondary keywords are comma separated. */
+  seoPrimaryKeyword: string; seoSecondaryText: string;
   isFeatured: boolean; isBreaking: boolean; image: FormImage;
 };
 
+/** Articles saved with automatic SEO open with empty SEO inputs (the preview shows the generated values). */
 export function fromFields(f: NewsFields): FormState {
+  const seo = editableSeo(f);
   return {
     title: f.title, slug: f.slug, category: f.category, summary: f.summary, content: f.content,
     tagsText: f.tags.join(", "), highlightsText: f.highlights.join("\n"),
     relatedText: f.relatedLinks.map((l) => `${l.label} | ${l.url}`).join("\n"),
     sourceName: f.sourceName, sourceUrl: f.sourceUrl, author: f.author || DEFAULT_NEWS_AUTHOR,
-    seoTitle: f.seoTitle, seoDescription: f.seoDescription, isFeatured: f.isFeatured, isBreaking: f.isBreaking,
+    seoTitle: seo.seoTitle, seoDescription: seo.seoDescription, seoPrimaryKeyword: seo.primary, seoSecondaryText: seo.secondary,
+    isFeatured: f.isFeatured, isBreaking: f.isBreaking,
     image: { url: f.featuredImage.url, alt: f.featuredImage.alt, publicId: f.featuredImage.publicId, width: f.featuredImage.width, height: f.featuredImage.height },
   };
 }
 
 export function emptyFormState(): FormState {
-  return fromFields({
-    title: "", slug: "", category: "", summary: "", content: "", tags: [], highlights: [],
-    featuredImage: { url: "", alt: "", publicId: "", width: 0, height: 0 }, sourceName: "", sourceUrl: "",
-    author: DEFAULT_NEWS_AUTHOR, seoTitle: "", seoDescription: "", relatedLinks: [], isFeatured: false, isBreaking: false,
-  } as NewsFields);
+  return fromFields(emptyNewsFields());
 }
 
 export function toInput(s: FormState): { input: NewsFieldsInput; issues: FieldIssue[] } {
@@ -46,7 +48,9 @@ export function toInput(s: FormState): { input: NewsFieldsInput; issues: FieldIs
       tags: s.tagsText.split(",").map((t) => t.trim()).filter(Boolean),
       highlights: s.highlightsText.split("\n").map((l) => l.replace(/^\s*(?:[-*•]|\d+[.)])\s+/, "").trim()).filter(Boolean),
       featuredImage: s.image, sourceName: s.sourceName, sourceUrl: s.sourceUrl, author: s.author,
-      seoTitle: s.seoTitle, seoDescription: s.seoDescription, relatedLinks, isFeatured: s.isFeatured, isBreaking: s.isBreaking,
+      seoTitle: s.seoTitle, seoDescription: s.seoDescription,
+      seoKeywords: { primary: s.seoPrimaryKeyword, secondary: s.seoSecondaryText.split(",").map((k) => k.trim()).filter(Boolean) },
+      relatedLinks, isFeatured: s.isFeatured, isBreaking: s.isBreaking,
     },
   };
 }

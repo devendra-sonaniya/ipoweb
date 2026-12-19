@@ -5,6 +5,9 @@ import { connection } from "next/server";
 import { requireAdmin } from "@/lib/adminAuth";
 import { buildHealthReport, type HealthItem, type HealthReport, type HealthSource } from "@/lib/ipoDataHealth";
 import { getIPOsCollection } from "@/lib/ipoRepository";
+import { adminNewsForSeoQuality, getPublishedNewsForSitemap } from "@/lib/marketNews/repository";
+import { buildNewsSeoReport, type NewsSeoReport } from "@/lib/marketNews/seoQuality";
+import { absoluteUrl, SITE_NAME, SITE_URL } from "@/lib/seo";
 
 export const metadata = { title: "IPO Data Health | IPOWEB Admin", robots: { index: false, follow: false } };
 
@@ -24,6 +27,28 @@ async function loadReport(): Promise<{ report: HealthReport; total: number } | n
       .toArray()) as unknown as HealthSource[];
     const todayISO = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
     return { report: buildHealthReport(ipos, new Date(`${todayISO}T00:00:00`)), total: ipos.length };
+  } catch {
+    return null;
+  }
+}
+
+const NEWS_SECTIONS: { key: keyof NewsSeoReport; title: string; help: string }[] = [
+  { key: "duplicateTitles", title: "Duplicate SEO titles", help: "Published articles that would show the same title in search results." },
+  { key: "duplicateSlugs", title: "Duplicate slugs", help: "More than one article uses the same URL slug." },
+  { key: "missingDescription", title: "Missing meta descriptions", help: "No SEO description and no summary to generate one from." },
+  { key: "missingImageAlt", title: "Missing image alt text", help: "The featured image has no alt text." },
+  { key: "invalidCanonical", title: "Invalid canonical URLs", help: "The slug cannot form a valid canonical URL." },
+  { key: "invalidJsonLd", title: "Invalid NewsArticle structured data", help: "Required NewsArticle properties are missing or malformed." },
+  { key: "draftsInSitemap", title: "Unpublished articles in the sitemap", help: "The sitemap lists an article that is not published." },
+  { key: "missingStoredSeo", title: "Published articles without stored SEO", help: "SEO is generated when the page is displayed. Re-publishing stores it (no change is made from here)." },
+  { key: "lengthOutsideTarget", title: "Title or description outside the target length", help: "Search title 50–60 characters and description 140–160 characters are recommended." },
+];
+
+async function loadNewsReport(): Promise<{ report: NewsSeoReport; total: number; published: number } | null> {
+  try {
+    const [articles, sitemap] = await Promise.all([adminNewsForSeoQuality(), getPublishedNewsForSitemap()]);
+    const report = buildNewsSeoReport(articles as Parameters<typeof buildNewsSeoReport>[0], sitemap.map((s) => s.slug), { url: SITE_URL, name: SITE_NAME, logo: absoluteUrl("/icon.jpg") });
+    return { report, total: articles.length, published: articles.filter((a) => a.status === "published").length };
   } catch {
     return null;
   }
@@ -62,7 +87,7 @@ export default async function DataHealthPage() {
   } catch {
     redirect("/admin/login?next=/admin/data-health");
   }
-  const data = await loadReport();
+  const [data, news] = await Promise.all([loadReport(), loadNewsReport()]);
 
   return (
     <main className="min-h-screen bg-slate-950 px-4 py-10 text-white max-sm:py-6">
@@ -85,6 +110,35 @@ export default async function DataHealthPage() {
                 <h2 id={`${s.key}-h`} className="text-lg font-black">{s.title} <span className="text-slate-400">({data.report[s.key].length})</span></h2>
                 <p className="mt-1 text-sm text-slate-400">{s.help}</p>
                 {data.report[s.key].length ? <Table items={data.report[s.key]} /> : <p className="mt-3 text-sm font-bold text-green-300">No records need review.</p>}
+              </section>
+            ))}
+          </>
+        )}
+
+        <h2 id="news-seo" className="mt-14 text-2xl font-black">Market News SEO</h2>
+        <p className="mt-2 max-w-3xl text-sm text-slate-300">Read-only checks of published news. Fix anything listed in the News editor; nothing here changes the database.</p>
+        {news === null ? (
+          <p role="alert" className="mt-6 rounded-xl border border-red-500/40 p-6 font-bold text-red-300">News data could not be loaded. Try again shortly.</p>
+        ) : (
+          <>
+            <ul aria-label="News SEO summary" className="mt-6 flex flex-wrap gap-2 text-xs font-bold">
+              <li className="rounded-full bg-slate-800 px-3 py-1">Articles checked: {news.total} ({news.published} published)</li>
+              {NEWS_SECTIONS.map((s) => <li key={s.key} className={`rounded-full px-3 py-1 ${news.report[s.key].length ? "bg-yellow-500/15 text-yellow-200" : "bg-green-500/15 text-green-300"}`}><a href={`#news-${s.key}`}>{s.title}: {news.report[s.key].length}</a></li>)}
+            </ul>
+            {NEWS_SECTIONS.map((s) => (
+              <section key={s.key} id={`news-${s.key}`} aria-labelledby={`news-${s.key}-h`} className="mt-6 rounded-2xl border border-slate-700 bg-slate-900 p-5">
+                <h3 id={`news-${s.key}-h`} className="text-lg font-black">{s.title} <span className="text-slate-400">({news.report[s.key].length})</span></h3>
+                <p className="mt-1 text-sm text-slate-400">{s.help}</p>
+                {news.report[s.key].length ? (
+                  <ul className="mt-3 divide-y divide-slate-800 rounded-xl border border-slate-700 text-sm">
+                    {news.report[s.key].map((i, n) => (
+                      <li key={`${i.slug}-${n}`} className="flex flex-wrap items-baseline justify-between gap-2 px-3 py-2">
+                        <span className="min-w-0">{i.status === "published" ? <Link href={`/market-news/${i.slug}`} target="_blank" className="font-bold text-green-400 hover:underline">{i.title}</Link> : <span className="font-bold">{i.title}</span>} <span className="text-xs uppercase text-slate-500">{i.status}</span></span>
+                        <span className="text-xs text-slate-400">{i.detail}</span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : <p className="mt-3 text-sm font-bold text-green-300">No articles need review.</p>}
               </section>
             ))}
           </>

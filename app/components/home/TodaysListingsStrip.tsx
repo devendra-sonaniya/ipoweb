@@ -1,56 +1,71 @@
 import Link from "next/link";
 import { formatMarketNumber } from "@/lib/marketFormat";
+import { isMainboard, isSME } from "@/lib/mainboardView";
 import type { TodaysListing } from "@/lib/todaysListings";
 
 const inr = (n: number | null) => (n === null ? "--" : `₹${formatMarketNumber(n)}`);
+const toneOf = (n: number) => (n > 0 ? "text-green-500" : n < 0 ? "text-red-500" : "text-slate-400");
+const signOf = (n: number) => (n > 0 ? "+" : n < 0 ? "−" : "");
+/** Same IPO-name colours as the homepage IPO table: Mainboard sky, SME yellow, otherwise neutral. */
+const nameTone = (type?: string | null) => (isMainboard(type ?? "") ? "text-sky-400" : isSME(type ?? "") ? "text-yellow-400" : "text-slate-100");
 
-/** Gain (green) / Loss (red) in ₹ per share and %, from the recorded issue and listing prices only. */
-function GainLoss({ amount, percent }: { amount: number; percent: number }) {
-  const label = amount > 0 ? "Gain" : amount < 0 ? "Loss" : "No change";
-  const tone = amount > 0 ? "text-green-600" : amount < 0 ? "text-red-600" : "text-slate-400";
-  const sign = amount > 0 ? "+" : amount < 0 ? "−" : "";
+/** Gain (₹) and Gain (%) cells; "--" unless both the issue and the recorded listing price exist. */
+function GainCells({ ipo }: { ipo: TodaysListing }) {
+  const { listingGainAmount: amount, listingGain: percent } = ipo;
+  if (ipo.listingPrice === null || ipo.issuePrice === null || amount === null || percent === null) {
+    return <><td className="px-2 py-1 text-right text-slate-500">--</td><td className="py-1 pl-2 text-right text-slate-500">--</td></>;
+  }
   return (
-    <span className={`font-bold tabular-nums ${tone}`} title="Listing gain/loss = listing price − issue price">
-      {label} {sign}₹{formatMarketNumber(Math.abs(amount))} ({sign}{formatMarketNumber(Math.abs(percent))}%)
-    </span>
-  );
-}
-
-function ListingItem({ ipo }: { ipo: TodaysListing }) {
-  return (
-    <li className="flex shrink-0 items-center gap-3 whitespace-nowrap border-r border-green-700/20 px-4 py-2 text-sm last:border-r-0">
-      <Link href={`/ipo/${ipo.slug}`} className="font-black text-slate-100 hover:text-green-600 hover:underline">{ipo.name}</Link>
-      <span className="text-slate-400">Issue Price <strong className="tabular-nums text-slate-200">{inr(ipo.issuePrice)}</strong></span>
-      {ipo.listingPrice === null ? (
-        <span className="rounded bg-yellow-500/15 px-1.5 py-0.5 text-[11px] font-black uppercase tracking-wide text-yellow-600">Listing Price Pending</span>
-      ) : (
-        <>
-          <span className="text-slate-400">Listing Price <strong className="tabular-nums text-slate-200">{inr(ipo.listingPrice)}</strong></span>
-          {ipo.listingGainAmount !== null && ipo.listingGain !== null ? <GainLoss amount={ipo.listingGainAmount} percent={ipo.listingGain} /> : <span className="text-slate-400">--</span>}
-        </>
-      )}
-    </li>
+    <>
+      <td className={`px-2 py-1 text-right font-black ${toneOf(amount)}`}>{signOf(amount)}₹{formatMarketNumber(Math.abs(amount))}</td>
+      <td className={`py-1 pl-2 text-right font-black ${toneOf(amount)}`}>{signOf(amount)}{formatMarketNumber(Math.abs(percent))}%</td>
+    </>
   );
 }
 
 /**
- * IPOs listing today (IST): issue price, actual listing price and listing gain/loss (₹ and %).
- * Values come from the IPO record only — never GMP or a market price. Static list (no auto-scroll);
- * it scrolls horizontally only when the user scrolls it.
+ * IPOs listing today (IST): one compact row per IPO with issue price, recorded listing price and
+ * listing gain in ₹ and % (listing − issue). Values come from the IPO record only — never GMP or a
+ * live market price. Width is capped so the rows stay compact on wide screens.
  */
 export async function TodaysListingsStrip({ listings }: { listings: TodaysListing[] }) {
   return (
     <section aria-labelledby="todays-listings" className="border-b border-green-700/20 bg-green-950">
-      <div className="mx-auto flex max-w-[1500px] items-stretch">
-        <h2 id="todays-listings" className="flex shrink-0 items-center bg-green-600 px-3 text-[11px] font-black uppercase leading-tight tracking-wide text-[#fff] sm:px-4 sm:text-xs">
-          Today&apos;s IPO<br className="sm:hidden" /> Listings
-        </h2>
+      <div className="mx-auto flex max-w-[1500px] flex-col gap-1.5 px-5 py-1 max-md:px-3 sm:flex-row sm:items-center sm:gap-4">
+        <div className="flex shrink-0 items-center gap-2">
+          <h2 id="todays-listings" className="rounded bg-green-600 px-2 py-0.5 text-[11px] font-black uppercase tracking-wide text-[#fff]">
+            Today&apos;s IPO Listings
+          </h2>
+          {listings.length ? <span className="text-[11px] font-bold text-slate-400">{listings.length} {listings.length === 1 ? "IPO" : "IPOs"}</span> : null}
+        </div>
         {listings.length === 0 ? (
-          <p className="flex items-center px-4 py-2.5 text-sm text-slate-400">No IPO listed today</p>
+          <p className="py-1 text-sm text-slate-400">No IPO listed today</p>
         ) : (
-          <div className="min-w-0 flex-1 overflow-x-auto" aria-label="Today's IPO listings">
-            <ul className="flex w-max">{listings.map((ipo) => <ListingItem key={ipo.slug} ipo={ipo} />)}</ul>
-          </div>
+          <table aria-label="Today's IPO listings" className="w-full max-w-3xl text-xs tabular-nums sm:text-sm">
+            <thead>
+              <tr className="text-[10px] font-bold uppercase tracking-wide text-slate-400">
+                <th scope="col" className="py-0.5 pr-2 text-left font-bold">IPO</th>
+                <th scope="col" className="whitespace-nowrap px-2 py-0.5 text-right font-bold">Issue Price</th>
+                <th scope="col" className="whitespace-nowrap px-2 py-0.5 text-right font-bold">Listing Price</th>
+                <th scope="col" className="whitespace-nowrap px-2 py-0.5 text-right font-bold">Gain (₹)</th>
+                <th scope="col" className="whitespace-nowrap py-0.5 pl-2 text-right font-bold">Gain (%)</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-green-700/20 border-t border-green-700/20">
+              {listings.map((ipo) => (
+                <tr key={ipo.slug} className="whitespace-nowrap">
+                  <th scope="row" className="w-full max-w-0 truncate py-1 pr-2 text-left font-black">
+                    <Link href={`/ipo/${ipo.slug}`} title={ipo.name} className={`${nameTone(ipo.type)} hover:underline`}>{ipo.name}</Link>
+                  </th>
+                  <td className="px-2 py-1 text-right font-bold text-slate-100">{inr(ipo.issuePrice)}</td>
+                  <td className="px-2 py-1 text-right font-bold text-slate-100">
+                    {ipo.listingPrice === null ? <span className="text-[11px] font-black uppercase tracking-wide text-yellow-500">Pending</span> : inr(ipo.listingPrice)}
+                  </td>
+                  <GainCells ipo={ipo} />
+                </tr>
+              ))}
+            </tbody>
+          </table>
         )}
       </div>
     </section>

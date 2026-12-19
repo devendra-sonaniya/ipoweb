@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { newsCategoryName } from "@/lib/marketNews/categories";
 import { getPublishedNewsBySlug, getRelatedNews } from "@/lib/marketNews/repository";
+import { buildNewsArticleJsonLd, effectiveNewsSeo } from "@/lib/marketNews/seo";
 import { absoluteUrl, createBreadcrumbSchema, createPageMetadata, SITE_NAME, SITE_URL, StructuredData } from "@/lib/seo";
 import { ArticleView } from "../_components/ArticleView";
 import { NewsCard } from "../_components/NewsCard";
@@ -14,15 +15,17 @@ type Props = { params: Promise<{ slug: string }> };
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const article = await getPublishedNewsBySlug((await params).slug);
   if (!article) return { title: "News not found | IPOWEB", robots: { index: false } };
-  const title = article.seoTitle || `${article.title} | IPOWEB`;
-  const description = article.seoDescription || article.summary;
+  // Stored SEO (manual or automatic) wins; older articles get it generated from their own text.
+  const seo = effectiveNewsSeo(article);
+  const { title, description } = seo;
+  const keywords = [seo.keywords.primary, ...seo.keywords.secondary].filter(Boolean);
   const base = createPageMetadata({ title, description, path: newsPath(article.slug) });
   const images = article.featuredImage.url
     ? [{ url: article.featuredImage.url, alt: article.featuredImage.alt, ...(article.featuredImage.width ? { width: article.featuredImage.width, height: article.featuredImage.height } : {}) }]
     : [{ url: absoluteUrl("/icon.jpg"), alt: SITE_NAME }];
   return {
     ...base,
-    keywords: article.tags,
+    keywords: keywords.length ? keywords : article.tags,
     authors: [{ name: article.author }],
     openGraph: {
       ...base.openGraph, type: "article", images,
@@ -42,23 +45,7 @@ export default async function NewsArticlePage({ params }: Props) {
   return (
     <>
       <StructuredData data={[
-        {
-          "@context": "https://schema.org",
-          "@type": "NewsArticle",
-          "@id": `${url}#article`,
-          mainEntityOfPage: url,
-          headline: article.title.slice(0, 110),
-          description: article.summary,
-          image: article.featuredImage.url ? [article.featuredImage.url] : [absoluteUrl("/icon.jpg")],
-          datePublished: article.publishedAt,
-          dateModified: article.updatedAt,
-          articleSection: newsCategoryName(article.category),
-          keywords: article.tags.join(", "),
-          inLanguage: "en-IN",
-          author: { "@type": "Organization", name: article.author, url: `${SITE_URL}/` },
-          publisher: { "@id": `${SITE_URL}/#organization`, "@type": "Organization", name: SITE_NAME, logo: { "@type": "ImageObject", url: absoluteUrl("/icon.jpg") } },
-          ...(article.sourceUrl ? { isBasedOn: article.sourceUrl } : {}),
-        },
+        buildNewsArticleJsonLd(article, { url: SITE_URL, name: SITE_NAME, logo: absoluteUrl("/icon.jpg"), articleUrl: url }),
         createBreadcrumbSchema([
           { name: "Home", path: "/" },
           { name: "Market News", path: "/market-news" },

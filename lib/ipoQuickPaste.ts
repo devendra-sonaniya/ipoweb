@@ -54,6 +54,11 @@ const s = (kind: Kind, labels: string[], options?: readonly string[]): Spec => (
 const YEARS = [2024, 2025, 2026] as const;
 type Year = (typeof YEARS)[number];
 const PEER_METRICS = ["Revenue", "PAT", "EPS", "PE", "MarketCap", "ROE", "RONW", "DebtEquity", "TotalAssets"] as const;
+/** Extra spellings for "Peer N <metric>" labels (slash and non-slash), in addition to "peer N pe" / "peer N debt equity". */
+const PEER_METRIC_ALIASES: Partial<Record<(typeof PEER_METRICS)[number], string[]>> = {
+  PE: ["p/e", "p/e ratio", "pe ratio"],
+  DebtEquity: ["debt/equity", "debt to equity", "d/e", "debt equity ratio", "debt/equity ratio"],
+};
 
 const SPECS = {
   name: s("text", ["ipo name", "company name", "issuer name", "name of the company", "name"]),
@@ -141,7 +146,7 @@ const SPECS = {
   peerMarketCap: s("number", ["ipo market cap"]), peerROE: s("number", ["ipo roe"]), peerDebtEquity: s("number", ["ipo debt equity", "ipo debt/equity"]), peerTotalAssets: s("number", ["ipo total assets"]),
   ...(Object.fromEntries(([1, 2, 3] as const).flatMap((i) => [
     [`peer${i}Name`, s("text", [`peer ${i} name`, `peer ${i}`])],
-    ...PEER_METRICS.map((m) => [`peer${i}${m}`, s("number", [`peer ${i} ${m.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase()}`])]),
+    ...PEER_METRICS.map((m) => [`peer${i}${m}`, s("number", [`peer ${i} ${m.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase()}`, ...(PEER_METRIC_ALIASES[m] ?? []).map((a) => `peer ${i} ${a}`)])]),
   ])) as Record<`peer${1 | 2 | 3}${"Name" | (typeof PEER_METRICS)[number]}`, Spec>),
   registrar: s("text", ["registrar", "registrar to the issue", "ipo registrar", "registrar name"]),
   allotmentLink: s("url", ["allotment link", "allotment status link", "registrar link", "allotment status"]),
@@ -212,6 +217,61 @@ const FINANCIAL_FIELDS = new Set<QuickPasteField>([
   "revenueGrowth", "patGrowth", "peerRevenue", "peerPAT", "peerEPS", "peerPE", "peerMarketCap", "peerROE", "peerDebtEquity", "peerTotalAssets",
   ...([1, 2, 3] as const).flatMap((i) => PEER_METRICS.map((m) => `peer${i}${m}` as QuickPasteField)),
 ]);
+/**
+ * Unit of each figure field in the IPO form. Values are kept exactly (never multiplied or divided);
+ * only the unit is written in the form's style, and a unit from a label or heading that does not
+ * suit the field (e.g. "(₹ Cr)" on EPS, P/E or ROE) is never appended.
+ */
+type UnitGroup = "crore" | "perShare" | "ratio" | "percent";
+const peerFields = (...metrics: (typeof PEER_METRICS)[number][]) => [
+  ...metrics.map((m) => `peer${m}` as QuickPasteField),
+  ...([1, 2, 3] as const).flatMap((i) => metrics.map((m) => `peer${i}${m}` as QuickPasteField)),
+];
+const UNIT_GROUPS: Record<UnitGroup, QuickPasteField[]> = {
+  crore: ["issueSize", "freshIssue", "offerForSale", "anchorAllocation", "marketCapPostIPO",
+    ...YEARS.flatMap((y) => [`revenueFY${y}`, `profitFY${y}`, `totalAssetsFY${y}`] as QuickPasteField[]),
+    ...peerFields("Revenue", "PAT", "MarketCap", "TotalAssets")],
+  perShare: ["eps", "dilutedEPS", "bookValue", "faceValue", ...peerFields("EPS")],
+  ratio: ["peRatio", "industryPE", "pbRatio", "debtToEquity", ...peerFields("PE", "DebtEquity")],
+  percent: ["roe", "roce", "ronw", "patMargin", "ebitdaMargin", "revenueGrowth", "patGrowth", "prePromoterHolding", "postPromoterHolding", ...peerFields("ROE", "RONW")],
+};
+const UNIT_GROUP = new Map<QuickPasteField, UnitGroup>(
+  (Object.entries(UNIT_GROUPS) as [UnitGroup, QuickPasteField[]][]).flatMap(([group, fields]) => fields.map((f) => [f, group] as const)),
+);
+/** "306.72", "₹306.72 Cr", "Rs 10,553 crore", "69.76x", "26.67%" (non-negative plain figures only). */
+const PLAIN_FIGURE = /^(₹|rs\.?|inr)?\s*(\d[\d,]*(?:\.\d+)?)\s*(cr\.?|crores?|%|x|times)?$/i;
+function withFieldUnit(group: UnitGroup, value: string, unitRaw: string): string {
+  // A unit written on the value itself: "178.00 (₹ Cr)", "26.67 (%)". Kept as given if it does not suit the field.
+  const paren = value.trim().match(/^(.*?)\s*\(([^)]*)\)$/);
+  if (paren && PLAIN_FIGURE.test(paren[1].trim()) && /₹|\brs\b|inr|\bcr\b|crore|lakh|lac|%|\bx\b|times|million|\bmn\b|billion|\bbn\b/i.test(paren[2])) {
+    const formatted = withFieldUnit(group, paren[1].trim(), paren[2].trim());
+    return formatted === paren[1].trim() ? value : formatted;
+  }
+  const m = value.trim().match(PLAIN_FIGURE);
+  if (!m) return value; // negatives, ranges, notes: unchanged, never given a unit
+  const [, rupee, num, suffixRaw] = m;
+  const suffix = (suffixRaw ?? "").toLowerCase().replace(/\.$/, "");
+  const unit = unitRaw.toLowerCase();
+  const unitCrore = /\bcr\b|crore/.test(unit);
+  const unitScaled = /lakh|lac|million|\bmn\b|billion|\bbn\b|thousand/.test(unit);
+  switch (group) {
+    case "crore":
+      if (suffix === "cr" || suffix.startsWith("crore")) return `₹${num} Cr`;
+      if (!suffix && unitCrore) return `₹${num} Cr`;
+      if (!suffix && !rupee && unitScaled) return `${value} (${unitRaw})`; // e.g. "(₹ Lakh)": kept as given, not converted
+      return value;
+    case "perShare":
+      if (!suffix && !rupee && /₹|\brs\b|inr/.test(unit) && !unitCrore && !unitScaled) return `₹${num}`;
+      return value;
+    case "ratio":
+      if (!suffix && !rupee && /^\(?\s*(?:x|times)\s*\)?$/.test(unit.trim())) return `${num}x`;
+      return suffix === "times" ? `${num}x` : value;
+    case "percent":
+      if (!suffix && !rupee && unit.includes("%")) return `${num}%`;
+      return value;
+  }
+}
+
 /** A figure: optional sign/₹/Rs, a number, then only units or a parenthetical (no words such as "N/A", "loss"). */
 const STRICT_NUMBER = /^[(\s]*[-−+]?\s*(?:₹|rs\.?|inr)?\s*[-−]?\d[\d,]*(?:\.\d+)?\s*(?:(?:lakh|lac|thousand|k)\s+)?(?:%|x|times|cr|crores?|lakhs?|lacs?|mn|million|bn|billion|shares?)?\.?\)?\s*(?:per\s+(?:equity\s+)?share)?\s*(?:\([^)]*\))?\s*$/i;
 const EXPLANATORY = /\b(?:n\/?a|not\s+(?:applicable|available|meaningful|disclosed|yet|open)|nil|negative|loss|none)\b/i;
@@ -341,6 +401,25 @@ function contextOf(heading: string): Context {
 /** Text fields where a table inside the section is kept as text (e.g. objects with amounts). */
 const TABLE_TEXT_FIELDS = new Set<QuickPasteField>(["objectsOfIssue", "anchorDetails", "companyOverview", "businessModel"]);
 const TABLE_ROW = /^\s*\|.*\|\s*$/;
+/** Leading list numbering before a label: "1. ", "10) ", "(3) ". Never matches values such as "12.50" or "1. 5,000". */
+const NUMBER_MARKER = /^\s*\(?\d{1,3}[.)]\s+(?=[A-Za-z*_#[])/;
+const stripNumber = (t: string) => t.replace(NUMBER_MARKER, "");
+/** Whether a value is acceptable for a field (used before a numbered line may end a list). */
+function valueFitsField(field: QuickPasteField, value: string) {
+  const v = value.trim();
+  if (!v || MISSING_VALUE.test(v)) return true;
+  const spec = SPECS[field];
+  switch (spec.kind) {
+    case "number": case "integer": return STRICT_NUMBER.test(v);
+    case "date": return Boolean(toISODate(v.replace(TENTATIVE, "").trim()));
+    case "enum": return (spec.options ?? []).some((o) => o.toLowerCase() === v.toLowerCase());
+    case "url": return /^https?:\/\/\S+$/i.test(v);
+    case "isin": return /^IN[A-Z0-9]{10}$/i.test(v);
+    default: return true;
+  }
+}
+/** Field kinds that accept the stacked "Label" (line) + "Value" (next line) format. */
+const STACKED_VALUE_KINDS = new Set(["number", "integer", "date", "enum", "url", "isin"]);
 const splitRow = (line: string) => line.trim().replace(/^\||\|$/g, "").split("|").map((c) => unwrap(c));
 const isSeparator = (cells: string[]) => cells.every((c) => /^:?-{2,}:?$/.test(c.replace(/\s/g, "")) || !c);
 const GENERIC_HEADER = /^(?:particulars?|details?|items?|fields?|description|values?|kpi|kpis|metrics?|parameters?|category|categories|information|ipo details?|key|data|events?|dates?|schedule|timeline|activity|milestones?|s\.? ?no\.?|sr\.? ?no\.?|#|)$/i;
@@ -363,6 +442,7 @@ const PEER_LABEL_METRIC: Record<string, "Name" | (typeof PEER_METRICS)[number]> 
   revenue: "Revenue", "total revenue": "Revenue", "revenue from operations": "Revenue", pat: "PAT", profit: "PAT", "profit after tax": "PAT", "net profit": "PAT",
   eps: "EPS", "p/e": "PE", pe: "PE", "p/e ratio": "PE", "pe ratio": "PE", "market cap": "MarketCap", "market capitalisation": "MarketCap", "market capitalization": "MarketCap",
   roe: "ROE", ronw: "RONW", "debt/equity": "DebtEquity", "debt to equity": "DebtEquity", "d/e": "DebtEquity", "total assets": "TotalAssets",
+  "debt equity": "DebtEquity", "debt equity ratio": "DebtEquity", "debt/equity ratio": "DebtEquity", "d/e ratio": "DebtEquity",
 };
 
 function lookupLabel(labelRaw: string, context: Context, value = ""): Lookup {
@@ -442,7 +522,7 @@ export function parseIPOQuickPaste(raw: string): QuickPasteResult {
 
   let context: Context = null;
   let headingUnit = "";
-  type Open = { field: QuickPasteField; line: number; unit: string; lines: string[]; mode: "single" | "block" | "list" | "joined"; tentative: boolean };
+  type Open = { field: QuickPasteField; line: number; unit: string; lines: string[]; mode: "single" | "block" | "list" | "joined"; tentative: boolean; /** Opened by a stacked label line; waits across blank lines for its value. */ stacked?: boolean };
   let open: Open | null = null;
   let table: { rows: { cells: string[]; line: number }[]; context: Context; unit: string; into: Open | null } | null = null;
   let unsupportedSection: QuickPasteUnsupported | null = null;
@@ -630,9 +710,37 @@ export function parseIPOQuickPaste(raw: string): QuickPasteResult {
   };
 
   const lines = text.split("\n");
+  const skipLines = new Set<number>(); // value lines already consumed by a stacked unsupported label
+  /** Next non-empty line after `index` (stacked "Label" / "Value" format). */
+  const nextText = (index: number) => {
+    for (let j = index + 1; j < lines.length; j++) { const t = lines[j].replace(/\u00a0/g, " ").trim(); if (t) return { text: t, index: j }; }
+    return null;
+  };
+  /** A line that can be the value of a stacked label: not a label, section or heading itself. */
+  const looksLikeValue = (raw: string) => {
+    const t = stripNumber(raw);
+    return t === raw.trim() && !/^\s*(?:#{1,6}\s|\[|\|)/.test(t) && !isFormSection(t) && !/[:：]\s*\S/.test(t) && lookupLabel(unwrap(t.replace(BULLET, "")), context).kind === "unknown" && t.split(/\s+/).length <= 12;
+  };
+  /** After a stacked value: a label, heading, numbered line, blank or end means the value was a single line. */
+  const singleLineValue = (valueIndex: number) => {
+    const after = nextText(valueIndex);
+    return !after || !looksLikeValue(after.text) || /^\s*(?:#{1,6}\s|\[)/.test(after.text);
+  };
+  /** Multi-line text section a label names (Company Overview, Business, Objects, Strengths, Risks…). */
+  const sectionFieldOf = (label: string): QuickPasteField | null => {
+    const look = lookupLabel(unwrap(label), context);
+    return look.kind === "field" && ["block", "list"].includes(SPECS[look.field].kind) ? look.field : null;
+  };
+  /** Whether a numbered line is the next item of the open field's own numbered list. */
+  const continuesNumbering = (o: Open, numbered: string) => {
+    const n = Number(numbered.match(/^\s*\(?(\d{1,3})[.)]/)?.[1]);
+    const last = [...o.lines].reverse().map((l) => l.match(/^\s*\(?(\d{1,3})[.)]\s/)?.[1]).find(Boolean);
+    return last !== undefined && n === Number(last) + 1;
+  };
   lines.forEach((rawLine, index) => {
+    if (skipLines.has(index)) return;
     const lineNo = index + 1 + offset;
-    const line = rawLine.replace(/ /g, " ");
+    let line = rawLine.replace(/ /g, " ");
 
     if (TABLE_ROW.test(line)) {
       if (!table) {
@@ -648,7 +756,33 @@ export function parseIPOQuickPaste(raw: string): QuickPasteResult {
     }
     closeTable();
 
+    // Leading list numbering ("1. IPO Name: …") is removed before label matching. Inside an open
+    // multi-line field (Strengths, Risks, Objects…) a numbered line is list content, unless it is a
+    // known field label with a value valid for that field ("11. Registrar: KFin Technologies").
+    if (NUMBER_MARKER.test(line)) {
+      const stripped = stripNumber(line);
+      const inText = open !== null && (open as Open).mode !== "single";
+      const colonAt = stripped.match(/^\s*[*_]*\s*([A-Za-z][A-Za-z0-9 /&().,%+'’₹-]{0,80}?)\s*[*_]*\s*[:：]\s*(.*)$/);
+      const look = colonAt ? lookupLabel(colonAt[1], context, unwrap(colonAt[2])) : null;
+      // Only when what follows the number is a label: "Label: value", a known label on its own line, or a form section.
+      const isLabelLine = Boolean(colonAt) || isFormSection(stripped) || lookupLabel(unwrap(stripped.trim()), context).kind !== "unknown";
+      // "4. Objects of the Issue:" / "5. Strengths" inside Business: a new section, unless the number
+      // continues the open list's own numbering ("3. Business: …" as the third risk stays a risk).
+      const section = sectionFieldOf(colonAt ? colonAt[1] : stripped.trim().replace(/[:：]$/, ""));
+      const sectionValue = colonAt ? unwrap(colonAt[2]) : "";
+      const newSection = inText && section !== null && section !== (open as Open).field && (!sectionValue || !continuesNumbering(open as Open, line));
+      if (isLabelLine && (!inText || newSection || (section === null && look?.kind === "field" && unwrap(colonAt![2]) && valueFitsField(look.field, unwrap(colonAt![2]))))) line = stripped;
+    }
+
     const trimmed = line.trim();
+    // A stacked field takes exactly one value line; never append the next label or text to it.
+    if (trimmed && open && (open as Open).stacked && (open as Open).lines.some((l) => l.trim())) closeOpen();
+    // A section label on its own line ("Company Overview", "Objects of the Issue:") ends a one-line
+    // field that already has its value; it is never appended to that value.
+    if (open && (open as Open).mode === "single" && (open as Open).lines.some((l) => l.trim()) && !/[:：]\s*\S/.test(trimmed)) {
+      const bare = unwrap(trimmed.replace(/^\s*#{1,6}\s*/, "")).replace(/[:：]$/, "");
+      if (isFormSection(bare) || sectionFieldOf(bare)) closeOpen();
+    }
     // Standalone "Note: …" paragraphs and "*footnotes" are informational, not fields.
     const insideTextField = open !== null && (open as Open).mode !== "single";
     if (!insideTextField && (NOTE_LABEL.test(trimmed) || /^\*[^\s*]/.test(trimmed))) {
@@ -665,9 +799,37 @@ export function parseIPOQuickPaste(raw: string): QuickPasteResult {
       closeNote();
     }
     if (!trimmed) {
+      if (open && (open as Open).mode === "single" && (open as Open).stacked && (open as Open).lines.every((l) => !l.trim())) return; // still waiting for the stacked value
       if (open && (open as Open).mode === "single") closeOpen();
       else if (open) (open as Open).lines.push("");
       return;
+    }
+
+    // Stacked format: a line that is exactly a known single-value label ("ROE", "P/E Ratio",
+    // "Market Cap (Post IPO)") with its value on the next line. Text/list/block labels keep their
+    // existing heading behaviour; form section names and "## headings" stay headings.
+    const stackedOK = !/[:：]/.test(trimmed) && !/^\s*(?:#{1,6}\s|\[)/.test(line) && !(open && (open as Open).mode !== "single") && !isFormSection(trimmed) && !BULLET.test(line);
+    const next = stackedOK ? nextText(index) : null;
+    if (next && looksLikeValue(next.text)) {
+      const bare = unwrap(trimmed);
+      const look = lookupLabel(bare, context);
+      const singleText = SPECS[look.kind === "field" ? look.field : "name"].kind === "text" && look.kind === "field" && !BULLET.test(next.text) && singleLineValue(next.index);
+      if (look.kind === "field" && (STACKED_VALUE_KINDS.has(SPECS[look.field].kind) || singleText)) {
+        closeOpen();
+        closeUnsupportedSection();
+        const kind = SPECS[look.field].kind;
+        open = { field: look.field, line: lineNo, unit: unitOf(bare) || (["number", "integer"].includes(kind) ? headingUnit : ""), lines: [], mode: "single", tentative: look.tentative, stacked: true };
+        return;
+      }
+      // An unknown label followed by a numeric value: one clear unsupported field (not two "text" lines).
+      const awaiting = open !== null && (open as Open).mode === "single" && (open as Open).lines.every((l) => !l.trim());
+      if (look.kind === "unknown" && !awaiting && !(open && (open as Open).mode !== "single") && !unsupportedSection && (STRICT_NUMBER.test(next.text) || MISSING_VALUE.test(next.text))
+        && /^[A-Za-z][A-Za-z0-9 /&().,%+'’₹-]{1,60}$/.test(bare) && bare.split(/\s+/).length <= 6) {
+        closeOpen(); // the previous field's value is complete; never append this label to it
+        reportUnsupported(bare, next.text, lineNo, "Unrecognised label; no matching field in the IPO form");
+        skipLines.add(next.index);
+        return;
+      }
     }
 
     const awaitingValue = open !== null && (open as Open).mode === "single" && (open as Open).lines.every((l) => !l.trim());
@@ -810,7 +972,9 @@ function validate(field: QuickPasteField, c: { value: string; unit: string }): {
   const spec: Spec = SPECS[field];
   let value = spec.kind === "block" || spec.kind === "list" ? c.value.trim() : unwrap(c.value);
   if (!value || MISSING_VALUE.test(value)) return null; // explicitly unavailable → leave empty
-  if (c.unit && !value.toLowerCase().includes(c.unit.toLowerCase()) && /^[\d.,\s₹%x()-]+$/i.test(value)) value = `${value} (${c.unit})`;
+  const unitGroup = UNIT_GROUP.get(field);
+  if (unitGroup) value = withFieldUnit(unitGroup, value, c.unit);
+  else if (c.unit && !value.toLowerCase().includes(c.unit.toLowerCase()) && /^[\d.,\s₹%x()-]+$/i.test(value)) value = `${value} (${c.unit})`;
   switch (spec.kind) {
     case "date": {
       const iso = toISODate(value);

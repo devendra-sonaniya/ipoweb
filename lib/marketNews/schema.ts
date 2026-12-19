@@ -63,6 +63,16 @@ export const NewsFieldsSchema = z.object({
   author: line(80, "Author").transform((v) => v || DEFAULT_NEWS_AUTHOR),
   seoTitle: line(120, "SEO title"),
   seoDescription: line(220, "SEO description"),
+  /** Optional: generated automatically on save when empty (lib/marketNews/seo.ts). */
+  seoKeywords: z.object({
+    primary: line(80, "Primary keyword"),
+    secondary: z.array(line(60, "Secondary keyword")).max(6, "Use at most 6 secondary keywords.")
+      .transform((items) => [...new Set(items.filter(Boolean))]),
+  }).default({ primary: "", secondary: [] }),
+  /** Set by the server on save ("manual" when any SEO field was typed); the client value is ignored. */
+  seoSource: z.enum(["auto", "manual", "ai"]).default("auto"),
+  /** Which SEO fields the admin typed (kept as written); all others are regenerated on every save. Set by the server. */
+  seoManualFields: z.array(z.enum(["title", "description", "keywords"])).max(3).default([]),
   relatedLinks: z.array(z.object({ label: line(100, "Related link label").pipe(z.string().min(1, "Related link label is required.")), url: relatedURL }))
     .max(10, "Use at most 10 related links."),
   isFeatured: z.boolean(),
@@ -78,6 +88,7 @@ export function emptyNewsFields(): NewsFields {
     title: "", slug: "", category: "", summary: "", content: "", tags: [], highlights: [],
     featuredImage: { url: "", alt: "", publicId: "", width: 0, height: 0 },
     sourceName: "", sourceUrl: "", author: DEFAULT_NEWS_AUTHOR, seoTitle: "", seoDescription: "",
+    seoKeywords: { primary: "", secondary: [] }, seoSource: "auto", seoManualFields: [],
     relatedLinks: [], isFeatured: false, isBreaking: false,
   };
 }

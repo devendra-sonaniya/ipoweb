@@ -89,7 +89,7 @@ export default function IPOQuickPaste({ form, defaults, editing, onApply, labelF
         <textarea rows={12} value={text} onChange={(e) => setText(e.target.value)} placeholder={"[IPOWEB IPO]\nIPO Name: …\nPrice Band: …\n[/IPOWEB IPO]"} className={`${inputClass} min-h-64 resize-y font-mono text-sm`} />
       </label>
       <div className="mt-3 flex flex-wrap gap-2">
-        <button type="button" onClick={extract} disabled={!text.trim()} className="rounded-xl bg-green-500 px-5 py-3 font-black text-slate-950 disabled:opacity-50">Extract &amp; Auto Fill</button>
+        <button type="button" onClick={extract} disabled={!text.trim()} className="rounded-xl bg-green-500 px-5 py-3 font-black text-slate-950 disabled:opacity-50">Auto Extract</button>
         <button type="button" className={secondary} disabled={Boolean(text.trim())} onClick={() => setText(QUICK_PASTE_TEMPLATE)}>Insert template</button>
         <button type="button" className={secondary} disabled={!text && !result} onClick={reset}>Clear</button>
       </div>

@@ -1,5 +1,6 @@
 "use client";
 
+import { effectiveNewsSeo, SEO_TITLE_RANGE } from "@/lib/marketNews/seo";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { formatNewsDate } from "@/app/market-news/_components/format";
@@ -7,7 +8,7 @@ import { NEWS_CATEGORIES, newsCategoryName } from "@/lib/marketNews/categories";
 import type { NewsStatus } from "@/lib/marketNews/schema";
 import { useAdminNews } from "./_components/AdminNewsShell";
 
-type Row = { id: string; slug: string; title: string; category: string; status: NewsStatus; isFeatured: boolean; isBreaking: boolean; views: number; updatedAt: string; publishedAt: string | null; featuredImage: { url: string } };
+type Row = { id: string; slug: string; title: string; seoTitle?: string; category: string; status: NewsStatus; isFeatured: boolean; isBreaking: boolean; views: number; updatedAt: string; publishedAt: string | null; featuredImage: { url: string } };
 type ListResponse = { items: Row[]; page: number; pages: number; total: number; stats: { total: number; published: number; draft: number; archived: number } };
 
 const statusStyle: Record<NewsStatus, string> = {
@@ -102,6 +103,7 @@ export default function MarketNewsAdminDashboard() {
               </div>
               <div className="min-w-0">
                 <Link href={`/admin/market-news/edit/${row.id}`} className="line-clamp-2 font-bold text-neutral-900 hover:text-emerald-800">{row.title}</Link>
+                {(() => { const n = effectiveNewsSeo({ title: row.title, summary: "", content: "", seoTitle: row.seoTitle }).title.length; return n > SEO_TITLE_RANGE[1] ? <span title="The search title is longer than Google usually shows. Edit the article to shorten it; stored values are never changed automatically." className="mt-1 inline-block rounded bg-amber-50 px-1.5 py-0.5 text-[11px] font-bold text-amber-800 ring-1 ring-amber-200">⚠ SEO title {n} chars</span> : null; })()}
                 <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
                   <span className={`rounded-full px-2 py-0.5 font-bold uppercase ring-1 ${statusStyle[row.status]}`}>{row.status}</span>
                   {row.isFeatured ? <span className="rounded-full bg-emerald-800 px-2 py-0.5 font-bold text-[#fff]">Featured</span> : null}

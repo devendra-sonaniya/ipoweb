@@ -7,6 +7,7 @@ import { ArticleView } from "@/app/market-news/_components/ArticleView";
 import { NEWS_CATEGORIES } from "@/lib/marketNews/categories";
 import { NEWS_LABEL_FIELDS, parseChatGPTNews, type NewsParseResult } from "@/lib/marketNews/parser";
 import { type FieldIssue, type NewsFields, type NewsStatus } from "@/lib/marketNews/schema";
+import { generateSeoDescription, generateSeoKeywords, generateSeoSlug, generateSeoTitle, SEO_DESCRIPTION_RANGE, SEO_TITLE_RANGE } from "@/lib/marketNews/seo";
 import { useAdminNews } from "./AdminNewsShell";
 import { ImageUploader } from "./ImageUploader";
 import { applyUploadedImage, emptyFormState, fromFields, mergeExtracted, removeImage, setImageAlt, validateForm, withoutIssuesFor, type FormState } from "./newsForm";
@@ -29,6 +30,19 @@ function Field({ label, hint, error, children, count }: { label: string; hint?: 
     </label>
   );
 }
+
+/** Character count against a target range: green inside it, amber outside. */
+function RangeCount({ value, range, auto }: { value: string; range: readonly [number, number]; auto: boolean }) {
+  const n = value.length;
+  const ok = n >= range[0] && n <= range[1];
+  return (
+    <span className={`text-xs font-semibold ${ok ? "text-emerald-700" : "text-amber-700"}`}>
+      {n} chars · target {range[0]}–{range[1]}{auto ? <span className="ml-1.5 rounded bg-neutral-100 px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-neutral-600">auto</span> : <span className="ml-1.5 rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-emerald-800">manual</span>}
+    </span>
+  );
+}
+
+const ellipsis = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text);
 
 export function NewsEditor({ article }: { article?: EditableArticle }) {
   const { api } = useAdminNews();
@@ -110,6 +124,18 @@ export function NewsEditor({ article }: { article?: EditableArticle }) {
     if (!saved) router.replace(`/admin/market-news/edit/${result.data.article.id}`);
   }
 
+  // SEO preview: typed values win; empty fields show what will be generated on save (same code as the server).
+  const tagList = state.tagsText.split(",").map((t) => t.trim()).filter(Boolean);
+  const autoKeywords = generateSeoKeywords({ title: state.title, summary: state.summary, content: state.content, category: state.category, tags: tagList });
+  const typedSecondary = state.seoSecondaryText.split(",").map((k) => k.trim()).filter(Boolean);
+  const seoPreview = {
+    title: state.seoTitle.trim() || generateSeoTitle(state.title),
+    description: state.seoDescription.trim() || generateSeoDescription(state.summary, state.content),
+    primary: state.seoPrimaryKeyword.trim() || autoKeywords.primary,
+    secondary: typedSecondary.length ? typedSecondary : autoKeywords.secondary,
+    slug: state.slug.trim() || generateSeoSlug(state.title),
+  };
+
   const status = saved?.status;
   const previewData = {
     ...(parsed.fields ?? input as unknown as NewsFields),
@@ -178,7 +204,7 @@ export function NewsEditor({ article }: { article?: EditableArticle }) {
                   </select>
                 </Field>
                 <Field label="URL slug" hint="Optional. Generated from the headline when empty." error={errorFor("slug")}>
-                  <input value={state.slug} onChange={(e) => set("slug", e.target.value.toLowerCase())} placeholder="auto" className={inputClass} />
+                  <input value={state.slug} onChange={(e) => set("slug", e.target.value.toLowerCase())} placeholder={generateSeoSlug(state.title) || "auto"} className={inputClass} />
                 </Field>
               </div>
               <Field label="Summary *" error={errorFor("summary")} count={[state.summary.length, 600]}>
@@ -209,14 +235,50 @@ export function NewsEditor({ article }: { article?: EditableArticle }) {
               </Field>
             </section>
 
-            <section className={`${card} space-y-5`} aria-label="SEO">
-              <h2 className="text-lg font-black">SEO</h2>
-              <Field label="SEO title" hint="Defaults to the headline. Aim for ≤ 60 characters." error={errorFor("seoTitle")} count={[state.seoTitle.length, 60]}>
-                <input value={state.seoTitle} onChange={(e) => set("seoTitle", e.target.value)} className={inputClass} />
-              </Field>
-              <Field label="SEO description" hint="Defaults to the summary. Aim for ≤ 160 characters." error={errorFor("seoDescription")} count={[state.seoDescription.length, 160]}>
-                <textarea rows={2} value={state.seoDescription} onChange={(e) => set("seoDescription", e.target.value)} className={inputClass} />
-              </Field>
+            <section className={`${card} space-y-5`} aria-labelledby="seo-heading">
+              <div>
+                <h2 id="seo-heading" className="text-lg font-black">SEO</h2>
+                <p className="mt-1 text-sm text-neutral-600">Generated automatically from the headline, summary and article when you publish. Anything you type here is used exactly as written instead.</p>
+              </div>
+              <div aria-label="Google search preview" className="rounded-xl border border-neutral-200 bg-neutral-50 p-4 font-[arial,sans-serif]">
+                <p className="text-[11px] font-bold uppercase tracking-wide text-neutral-500">Google search preview</p>
+                <div className="mt-2 flex gap-3">
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-xs text-neutral-700">ipoweb.in › market-news › {seoPreview.slug || "…"}</p>
+                    <p className="mt-0.5 text-lg leading-snug text-[#1a0dab]">{seoPreview.title ? ellipsis(seoPreview.title, SEO_TITLE_RANGE[1]) : <span className="text-neutral-400">Add a headline</span>}</p>
+                    <p className="mt-1 text-[13px] leading-5 text-neutral-700">{seoPreview.description ? ellipsis(seoPreview.description, SEO_DESCRIPTION_RANGE[1]) : <span className="text-neutral-400">Add a summary</span>}</p>
+                  </div>
+                  {state.image.url ? (
+                    // eslint-disable-next-line @next/next/no-img-element -- small admin-only preview of the uploaded image
+                    <img src={state.image.url} alt={state.image.alt || "Featured image preview"} className="size-20 shrink-0 rounded-lg object-cover" />
+                  ) : null}
+                </div>
+                <dl className="mt-3 grid gap-1 border-t border-neutral-200 pt-3 text-xs text-neutral-700 sm:grid-cols-2">
+                  <div><dt className="inline font-bold">Primary keyword: </dt><dd className="inline">{seoPreview.primary || "—"}</dd></div>
+                  <div><dt className="inline font-bold">Slug: </dt><dd className="inline break-all">{seoPreview.slug || "—"}</dd></div>
+                  <div className="sm:col-span-2"><dt className="inline font-bold">Secondary: </dt><dd className="inline">{seoPreview.secondary.length ? seoPreview.secondary.join(", ") : "—"}</dd></div>
+                </dl>
+              </div>
+              <label className="block">
+                <span className="flex flex-wrap items-baseline justify-between gap-2 text-sm font-bold text-neutral-800"><span>SEO title</span><RangeCount value={seoPreview.title} range={SEO_TITLE_RANGE} auto={!state.seoTitle.trim()} /></span>
+                <input value={state.seoTitle} onChange={(e) => set("seoTitle", e.target.value)} placeholder={generateSeoTitle(state.title) || "Generated from the headline"} className={inputClass} />
+                {errorFor("seoTitle") ? <span className="mt-1 block text-sm font-semibold text-rose-700">{errorFor("seoTitle")}</span> : <span className="mt-1 block text-xs text-neutral-500">Made unique on publish if another article already uses the automatic title.</span>}
+                {seoPreview.title.length > SEO_TITLE_RANGE[1] ? <span role="status" className="mt-1 block rounded-lg bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-900">⚠ {seoPreview.title.length} characters: Google usually shows about {SEO_TITLE_RANGE[1]}, so the end may be cut off. Manual titles are never shortened automatically; edit it here or clear it to use the automatic title.</span> : null}
+              </label>
+              <label className="block">
+                <span className="flex flex-wrap items-baseline justify-between gap-2 text-sm font-bold text-neutral-800"><span>Meta description</span><RangeCount value={seoPreview.description} range={SEO_DESCRIPTION_RANGE} auto={!state.seoDescription.trim()} /></span>
+                <textarea rows={3} value={state.seoDescription} onChange={(e) => set("seoDescription", e.target.value)} placeholder={generateSeoDescription(state.summary, state.content) || "Generated from the summary"} className={inputClass} />
+                {errorFor("seoDescription") ? <span className="mt-1 block text-sm font-semibold text-rose-700">{errorFor("seoDescription")}</span> : null}
+                {seoPreview.description.length > SEO_DESCRIPTION_RANGE[1] ? <span role="status" className="mt-1 block rounded-lg bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-900">⚠ {seoPreview.description.length} characters: Google usually shows about {SEO_DESCRIPTION_RANGE[1]}. Manual descriptions are never shortened automatically.</span> : null}
+              </label>
+              <div className="grid gap-5 sm:grid-cols-2">
+                <Field label="Primary keyword" hint="Only phrases from the article are generated." error={errorFor("seoKeywords.primary")}>
+                  <input value={state.seoPrimaryKeyword} onChange={(e) => set("seoPrimaryKeyword", e.target.value)} placeholder={autoKeywords.primary || "auto"} className={inputClass} />
+                </Field>
+                <Field label="Secondary keywords" hint="Comma separated, up to 6." error={errorFor("seoKeywords.secondary") ?? errorFor("seoKeywords")}>
+                  <input value={state.seoSecondaryText} onChange={(e) => set("seoSecondaryText", e.target.value)} placeholder={autoKeywords.secondary.join(", ") || "auto"} className={inputClass} />
+                </Field>
+              </div>
             </section>
           </div>
 

@@ -5,6 +5,8 @@ import { MongoServerError, ObjectId, type Collection, type Filter, type WithId }
 import { connectToDatabase } from "@/lib/mongodb";
 import { isOwnNewsImageURL } from "./cloudinary";
 import { newsRequirementIssues, RESERVED_NEWS_SLUGS, slugifyNews, type FieldIssue, type NewsFields, type NewsStatus } from "./schema";
+import { effectiveNewsSeo, generateSeoSlug, resolveNewsSeoForSave, typedSeoFrom } from "./seo";
+import { newsCategoryName } from "./categories";
 
 export const NEWS_CACHE_TAG = "market-news";
 const CACHE_SECONDS = 600;
@@ -141,6 +143,13 @@ export async function getPublishedNewsForSitemap() {
   return collection.find(PUBLISHED, { projection: { slug: 1, updatedAt: 1, publishedAt: 1, category: 1 } }).sort({ publishedAt: -1 }).limit(5000).toArray();
 }
 
+/** Data Health (read only): non-archived articles with the fields the SEO checks need. */
+export async function adminNewsForSeoQuality() {
+  const collection = await newsCollection();
+  const docs = await collection.find({ status: { $ne: "archived" } }, { projection: { _id: 0, title: 1, slug: 1, status: 1, category: 1, summary: 1, content: 1, tags: 1, author: 1, featuredImage: 1, sourceUrl: 1, seoTitle: 1, seoDescription: 1, seoKeywords: 1, seoSource: 1, seoManualFields: 1, publishedAt: 1, updatedAt: 1 } }).limit(5000).toArray();
+  return docs.map((d) => ({ ...d, publishedAt: d.publishedAt ? d.publishedAt.toISOString() : null, updatedAt: d.updatedAt.toISOString() }));
+}
+
 export async function incrementNewsViews(slug: string) {
   if (!/^[a-z0-9-]{1,100}$/.test(slug)) return false;
   const result = await (await newsCollection()).updateOne({ ...PUBLISHED, slug }, { $inc: { views: 1 } });
@@ -191,9 +200,11 @@ function assertSavable(fields: NewsFields, intent: "draft" | "publish") {
   if (issues.length) throw new NewsError(intent === "publish" ? "Complete the required fields before publishing." : "Correct the highlighted fields.", 422, issues);
 }
 
-async function uniqueSlug(collection: Collection<NewsDocument>, fields: NewsFields, excludeId?: ObjectId) {
+/** Exported for tests (works with any object that implements findOne). */
+export async function uniqueSlug(collection: Collection<NewsDocument>, fields: NewsFields, excludeId?: ObjectId) {
   const explicit = Boolean(fields.slug);
-  const base = fields.slug || slugifyNews(fields.title) || `news-${Date.now().toString(36)}`;
+  // New articles get a short, readable slug; an explicit (or already saved) slug is kept as is.
+  const base = fields.slug || generateSeoSlug(fields.title) || slugifyNews(fields.title) || `news-${Date.now().toString(36)}`;
   let candidate = RESERVED_NEWS_SLUGS.has(base) ? `${base}-news` : base;
   for (let suffix = 2; await collection.findOne({ slug: candidate, ...(excludeId ? { _id: { $ne: excludeId } } : {}) }, { projection: { _id: 1 } }); suffix++) {
     if (explicit) throw new NewsError("Another article already uses this slug.", 409, [{ field: "slug", message: "Slug is already in use." }]);
@@ -202,10 +213,29 @@ async function uniqueSlug(collection: Collection<NewsDocument>, fields: NewsFiel
   return candidate;
 }
 
-export async function createNews(fields: NewsFields, intent: "draft" | "publish") {
-  assertSavable(fields, intent);
+/** Titles (as shown in search results) used by other non-archived articles, normalised. */
+async function takenSeoTitles(collection: Collection<NewsDocument>, excludeId?: ObjectId) {
+  const others = await collection.find({ status: { $ne: "archived" }, ...(excludeId ? { _id: { $ne: excludeId } } : {}) }, { projection: { _id: 0, title: 1, summary: 1, seoTitle: 1 } }).limit(10_000).toArray();
+  return new Set(others.map((o) => effectiveNewsSeo({ title: o.title, summary: o.summary ?? "", content: "", seoTitle: o.seoTitle }).title.trim().replace(/\s+/g, " ").toLowerCase()));
+}
+
+/** Automatic SEO on save: typed values are kept, empty ones generated; a typed duplicate title is rejected. */
+/** Exported for tests (works with any object that implements find().limit().toArray()). */
+export async function withSeo(collection: Collection<NewsDocument>, fields: NewsFields, now: Date, excludeId?: ObjectId): Promise<NewsFields> {
+  const dateLabel = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric" }).format(now);
+  const { issues, values } = resolveNewsSeoForSave(fields, {
+    takenTitles: await takenSeoTitles(collection, excludeId),
+    labels: [fields.category ? newsCategoryName(fields.category) : "", dateLabel],
+  });
+  if (issues.length) throw new NewsError("Another article already uses this SEO title.", 409, issues);
+  return { ...fields, ...values };
+}
+
+export async function createNews(input: NewsFields, intent: "draft" | "publish") {
+  assertSavable(input, intent);
   const collection = await newsCollection();
   const now = new Date();
+  const fields = await withSeo(collection, input, now);
   const doc: NewsDocument = {
     ...fields,
     slug: await uniqueSlug(collection, fields),
@@ -225,13 +255,14 @@ export async function createNews(fields: NewsFields, intent: "draft" | "publish"
   }
 }
 
-export async function updateNews(id: string, fields: NewsFields, intent: "draft" | "publish") {
-  assertSavable(fields, intent);
+export async function updateNews(id: string, input: NewsFields, intent: "draft" | "publish") {
+  assertSavable(input, intent);
   const collection = await newsCollection();
   const _id = objectId(id);
   const existing = await collection.findOne({ _id }, { projection: { publishedAt: 1, status: 1 } });
   if (!existing) throw new NewsError("News article not found.", 404);
   const now = new Date();
+  const fields = await withSeo(collection, input, now, _id);
   const slug = await uniqueSlug(collection, fields, _id);
   try {
     const result = await collection.findOneAndUpdate({ _id }, { $set: {
@@ -264,7 +295,9 @@ export async function applyNewsAction(id: string, action: NewsAction) {
       const { _id: _ignored, status: _s, views: _v, publishedAt: _p, createdAt: _c, updatedAt: _u, ...fields } = existing;
       void _ignored; void _s; void _v; void _p; void _c; void _u;
       assertSavable(fields, "publish");
-      set = { status: "published", publishedAt: existing.publishedAt ?? now };
+      // Quick publish from the list: automatic fields are regenerated from the current text; manual fields are kept.
+      const seo = await withSeo(collection, { ...fields, ...typedSeoFrom(existing) }, now, _id);
+      set = { status: "published", publishedAt: existing.publishedAt ?? now, seoTitle: seo.seoTitle, seoDescription: seo.seoDescription, seoKeywords: seo.seoKeywords, seoSource: seo.seoSource, seoManualFields: seo.seoManualFields };
       break;
     }
     case "unpublish": case "restore": set = { status: "draft" }; break;

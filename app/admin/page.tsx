@@ -1,25 +1,12 @@
 "use client";
 
 import { readAPIResponse } from "@/lib/apiResponse";
-import IPOAIImporter from "./IPOAIImporter";
 import IPOQuickPaste from "./IPOQuickPaste";
 import AdminLogoutButton from "./AdminLogoutButton";
 import { adminFetch } from "@/lib/adminClient";
-import { ChangeEvent, FormEvent, useEffect, useState } from "react";
-import {
-  IPO_DRAFT_MAX_FILE_SIZE,
-  isImportedValueEmpty,
-  parseIPODraft,
-  type ImportedIPOValue,
-  type ParsedIPODraft,
-} from "@/lib/ipoDraftImport";
-import type { IPOExtractionResult } from "@/lib/ipoTextExtractor";
-import {
-  buildApprovedPartialPatch,
-  summarizePartialUpdate,
-  type IPOPartialProposal,
-  type PartialUpdateChoice,
-} from "@/lib/ipoPartialUpdate";
+import { FormEvent, useEffect, useState } from "react";
+import { ipoTypeLabel, searchIPOsByName } from "@/lib/adminIPOSearch";
+import { getIPOStatus } from "@/lib/allotmentButtonState";
 type GMPHistoryItem = {
   date: string;
   value: string;
@@ -184,26 +171,6 @@ type IPORecord = IPOForm & {
   oldSlugs?: string[];
 };
 
-type ImportPreview = ParsedIPODraft & {
-  existingIPO: IPORecord | null;
-  inputType: "TEXT" | "PDF" | "JSON";
-  sourceLocations: Record<string, string>;
-  fieldStates: Record<string, ImportFieldState>;
-  originalFieldStates: Record<string, ImportFieldState>;
-  warnings: string[];
-  extractionMethod?: IPOExtractionResult["extractionMethod"];
-  extractionModel?: string;
-};
-
-type ImportFieldState =
-  | "POPULATED"
-  | "EMPTY"
-  | "POTENTIALLY_AMBIGUOUS"
-  | "MANUALLY_EDITED"
-  | "MANUALLY_ADDED";
-
-type ImportStage = "PREVIEW" | "EDIT" | "FINAL_REVIEW";
-
 const IPO_TYPE_VALUES = ["MAINBOARD", "SME", "NSE SME", "BSE SME"] as const;
 const SUBSCRIPTION_EXCHANGES = ["NSE", "BSE"] as const;
 const OFFICIAL_DOCUMENT_SOURCES = [
@@ -213,22 +180,6 @@ const OFFICIAL_DOCUMENT_SOURCES = [
   "BSE",
   "SEBI",
 ] as const;
-
-const IMPORT_TEXTAREA_FIELDS = new Set([
-  "financials", "anchorDetails", "gmpTrend", "strengths", "risks",
-  "companyAddress", "companyOverview", "businessModel", "objectsOfIssue",
-]);
-
-const IMPORT_ENUM_OPTIONS: Record<string, readonly string[]> = {
-  type: ["", ...IPO_TYPE_VALUES],
-  status: ["", "OPEN", "UPCOMING", "CLOSED", "LISTED"],
-  sentiment: ["", "POSITIVE", "NEUTRAL", "NEGATIVE", "BULLISH", "BEARISH"],
-  subscriptionSource: ["", ...SUBSCRIPTION_EXCHANGES],
-  officialSource: ["", ...OFFICIAL_DOCUMENT_SOURCES],
-  debtRisk: ["", "LOW", "MEDIUM", "HIGH"],
-  businessRisk: ["", "LOW", "MEDIUM", "HIGH"],
-  valuation: ["", "ATTRACTIVE", "FAIR", "EXPENSIVE"],
-};
 
 function normalizeIPOType(value: string | null | undefined) {
   const normalized = (value ?? "").trim().toUpperCase();
@@ -420,106 +371,15 @@ export default function AdminPage() {
 
   const [gmpDate, setGmpDate] = useState("");
   const [gmpValue, setGmpValue] = useState("");
-  const [importText, setImportText] = useState("");
-  const [importError, setImportError] = useState("");
-  const [importPreview, setImportPreview] = useState<ImportPreview | null>(null);
-  const [clearImportedEmptyFields, setClearImportedEmptyFields] = useState(false);
-  const [importSaving, setImportSaving] = useState(false);
-  const [importStage, setImportStage] = useState<ImportStage>("PREVIEW");
-  const [gmpHistoryEditText, setGmpHistoryEditText] = useState("[]");
-  const [partialProposals, setPartialProposals] = useState<IPOPartialProposal[] | null>(null);
-  const [showOnlyNewInformation, setShowOnlyNewInformation] = useState(true);
+  // IPO search runs only when the Search button is clicked (null = not searched yet).
+  const [searchText, setSearchText] = useState("");
+  const [searchResults, setSearchResults] = useState<IPORecord[] | null>(null);
+  const [searchedFor, setSearchedFor] = useState("");
+  // The IPO form stays hidden until "+ New IPO" or an Edit action opens it.
+  const [showForm, setShowForm] = useState(false);
 
   const inputClass =
     "mt-2 w-full rounded-xl border border-slate-600 bg-slate-950 px-4 py-3 outline-none focus:border-green-500";
-
-  function createClientSlug(value: string) {
-    return value
-      .toLowerCase()
-      .trim()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "");
-  }
-
-  function normalizeImportedFields(fields: Record<string, ImportedIPOValue>) {
-    const normalized = { ...fields };
-
-    if (typeof normalized.type === "string" && normalized.type) {
-      const type = normalizeIPOType(normalized.type);
-      const suppliedType = normalized.type.trim().toUpperCase();
-      const recognized = IPO_TYPE_VALUES.includes(suppliedType as (typeof IPO_TYPE_VALUES)[number]) ||
-        suppliedType === "MAINBOARD IPO" || suppliedType === "SME IPO";
-      if (!recognized) throw new Error(`Invalid IPO type: ${normalized.type}`);
-      normalized.type = type;
-    }
-
-    if (typeof normalized.status === "string" && normalized.status) {
-      const status = normalized.status.trim().toUpperCase();
-      if (!["OPEN", "UPCOMING", "CLOSED", "LISTED"].includes(status)) {
-        throw new Error(`Invalid IPO status: ${normalized.status}`);
-      }
-      normalized.status = status;
-    }
-
-    if (typeof normalized.subscriptionSource === "string" && normalized.subscriptionSource) {
-      const source = normalized.subscriptionSource.trim().toUpperCase();
-      if (!SUBSCRIPTION_EXCHANGES.includes(source as (typeof SUBSCRIPTION_EXCHANGES)[number])) {
-        throw new Error(`Invalid subscription source: ${normalized.subscriptionSource}`);
-      }
-      normalized.subscriptionSource = source;
-    }
-
-    if (typeof normalized.officialSource === "string" && normalized.officialSource) {
-      const source = normalized.officialSource.trim().toUpperCase();
-      if (!OFFICIAL_DOCUMENT_SOURCES.includes(source as (typeof OFFICIAL_DOCUMENT_SOURCES)[number])) {
-        throw new Error(`Invalid official source: ${normalized.officialSource}`);
-      }
-      normalized.officialSource = source;
-    }
-
-    return normalized;
-  }
-
-  function resetImport() {
-    setImportText("");
-    setImportError("");
-    setImportPreview(null);
-    setClearImportedEmptyFields(false);
-    setImportStage("PREVIEW");
-    setGmpHistoryEditText("[]");
-    setPartialProposals(null);
-    setShowOnlyNewInformation(true);
-  }
-
-  function previewImport() {
-    try {
-      const parsed = parseIPODraft(importText, Object.keys(initialForm));
-      const mappedFields = normalizeImportedFields(parsed.mappedFields);
-      const name = mappedFields.name as string;
-      const candidateSlug = createClientSlug(name);
-      const existingIPO = ipos.find((ipo) =>
-        ipo.name.trim().toLowerCase() === name.trim().toLowerCase() ||
-        Boolean(candidateSlug && ipo.slug === candidateSlug)
-      ) ?? null;
-
-      const fieldStates = Object.fromEntries(Object.entries(mappedFields).map(([field, value]) => [field, isImportedValueEmpty(value) ? "EMPTY" : "POPULATED"])) as Record<string, ImportFieldState>;
-      setImportPreview({
-        ...parsed,
-        mappedFields,
-        existingIPO,
-        inputType: "JSON",
-        sourceLocations: Object.fromEntries(Object.keys(mappedFields).map((field) => [field, "JSON draft"])),
-        fieldStates,
-        originalFieldStates: { ...fieldStates },
-        warnings: [],
-      });
-      setImportError("");
-      setImportStage("PREVIEW");
-    } catch (error) {
-      setImportPreview(null);
-      setImportError(error instanceof Error ? error.message : "Unable to preview this IPO draft.");
-    }
-  }
 
   function fieldLabel(field: string) {
     return field
@@ -534,202 +394,6 @@ export default function AdminPage() {
       .replace(/Eps/g, "EPS")
       .replace(/Pe /g, "P/E ")
       .replace(/Pb /g, "P/B ");
-  }
-
-  function beginImportEditing() {
-    if (!importPreview) return;
-    const history = importPreview.mappedFields.gmpHistory;
-    setGmpHistoryEditText(JSON.stringify(Array.isArray(history) ? history : [], null, 2));
-    setImportError("");
-    setImportStage("EDIT");
-  }
-
-  function updateImportedField(field: string, value: string) {
-    setImportPreview((current) => {
-      if (!current) return current;
-      const wasOriginallyEmpty = current.originalFieldStates[field] === "EMPTY" ||
-        current.originalFieldStates[field] === "POTENTIALLY_AMBIGUOUS";
-      return {
-        ...current,
-        mappedFields: { ...current.mappedFields, [field]: value },
-        fieldStates: {
-          ...current.fieldStates,
-          [field]: wasOriginallyEmpty && value ? "MANUALLY_ADDED" : "MANUALLY_EDITED",
-        },
-        sourceLocations: { ...current.sourceLocations, [field]: "Manual correction" },
-      };
-    });
-  }
-
-  function updatePartialChoice(field: string, choice: PartialUpdateChoice) {
-    setPartialProposals((current) => current?.map((proposal) =>
-      proposal.field === field
-        ? {
-            ...proposal,
-            choice,
-            status: choice === "MANUAL"
-              ? "MANUALLY_EDITED"
-              : proposal.conflict
-                ? choice === "USE_NEW" ? "UPDATED" : "CONFLICT"
-                : proposal.status,
-          }
-        : proposal
-    ) ?? null);
-  }
-
-  function updatePartialValue(field: string, value: string) {
-    setPartialProposals((current) => current?.map((proposal) =>
-      proposal.field === field
-        ? { ...proposal, newValue: value, patchValue: value, choice: "MANUAL", status: "MANUALLY_EDITED", source: "Manual correction" }
-        : proposal
-    ) ?? null);
-  }
-
-  function validateImportDate(field: string, value: string) {
-    if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return;
-    const [year, month, day] = value.split("-").map(Number);
-    const date = new Date(Date.UTC(year, month - 1, day));
-    if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) {
-      throw new Error(`${fieldLabel(field)} contains an invalid date.`);
-    }
-  }
-
-  function finalizeImportReview() {
-    if (!importPreview) return;
-    if (partialProposals) {
-      setImportError("");
-      setImportStage("FINAL_REVIEW");
-      return;
-    }
-    try {
-      const parsedHistory = JSON.parse(gmpHistoryEditText) as unknown;
-      if (!Array.isArray(parsedHistory) || !parsedHistory.every((item) =>
-        item && typeof item === "object" && !Array.isArray(item) &&
-        typeof (item as Record<string, unknown>).date === "string" &&
-        typeof (item as Record<string, unknown>).value === "string" &&
-        Object.keys(item).every((key) => key === "date" || key === "value")
-      )) {
-        throw new Error("GMP History must be a JSON array containing only date/value string objects.");
-      }
-
-      const historyWasChanged = JSON.stringify(importPreview.mappedFields.gmpHistory) !== JSON.stringify(parsedHistory);
-      const mappedFields = normalizeImportedFields({
-        ...importPreview.mappedFields,
-        gmpHistory: parsedHistory as GMPHistoryItem[],
-      });
-      const name = typeof mappedFields.name === "string" ? mappedFields.name.trim() : "";
-      if (!name) throw new Error("IPO Name is required before final review.");
-
-      for (const field of ["openDate", "closeDate", "allotmentDate", "listingDate", "refundDate", "dematCreditDate"]) {
-        const value = mappedFields[field];
-        if (typeof value === "string") validateImportDate(field, value);
-      }
-
-      const candidateSlug = createClientSlug(name);
-      const existingIPO = importPreview.existingIPO ?? ipos.find((ipo) =>
-        ipo.name.trim().toLowerCase() === name.toLowerCase() ||
-        Boolean(candidateSlug && ipo.slug === candidateSlug)
-      ) ?? null;
-      const fieldStates = { ...importPreview.fieldStates };
-      if (historyWasChanged) {
-        const originallyEmpty = importPreview.originalFieldStates.gmpHistory !== "POPULATED";
-        fieldStates.gmpHistory = originallyEmpty && parsedHistory.length ? "MANUALLY_ADDED" : "MANUALLY_EDITED";
-      }
-      const fieldsWithValues = Object.values(mappedFields).filter((value) => !isImportedValueEmpty(value)).length;
-
-      setImportPreview({
-        ...importPreview,
-        mappedFields,
-        existingIPO,
-        fieldStates,
-        sourceLocations: historyWasChanged
-          ? { ...importPreview.sourceLocations, gmpHistory: "Manual correction" }
-          : importPreview.sourceLocations,
-        fieldsWithValues,
-        emptyFields: Object.keys(initialForm).length - fieldsWithValues,
-      });
-      setImportError("");
-      setImportStage("FINAL_REVIEW");
-    } catch (error) {
-      setImportError(error instanceof Error ? error.message : "Correct the edited data before final review.");
-    }
-  }
-
-  async function chooseImportFile(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
-    event.target.value = "";
-    if (!file) return;
-
-    if (!file.name.toLowerCase().endsWith(".json") || (file.type && file.type !== "application/json")) {
-      setImportError("Only JSON files are accepted.");
-      return;
-    }
-    if (file.size > IPO_DRAFT_MAX_FILE_SIZE) {
-      setImportError("JSON file is too large. Maximum size is 256 KB.");
-      return;
-    }
-
-    setImportText(await file.text());
-    setImportPreview(null);
-    setImportError("");
-  }
-
-  async function saveImportedIPO() {
-    if (!importPreview) return;
-    setImportSaving(true);
-    setImportError("");
-
-    try {
-      const existing = importPreview.existingIPO;
-      if (partialProposals) {
-        if (!existing?.id || !existing.slug) throw new Error("Reload this IPO before applying additional data.");
-        const changes = buildApprovedPartialPatch(partialProposals);
-        if (Object.keys(changes).length === 0) throw new Error("Choose at least one new or edited value to save.");
-        const response = await adminFetch("/api/ipos", {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ id: existing.id, slug: existing.slug, changes }),
-        });
-        const data = await readAPIResponse<{ message?: string }>(response);
-        if (!response.ok) throw new Error(data?.message || "Unable to apply approved IPO changes.");
-        setMessage(`${existing.name} updated with ${Object.keys(changes).length} approved field changes.`);
-        resetImport();
-        setForm(initialForm);
-        setEditingName(null);
-        await loadIPOs();
-        return;
-      }
-      const base = existing ? { ...initialForm, ...existing } : { ...initialForm };
-      const ipo = Object.fromEntries(
-        (Object.keys(initialForm) as (keyof IPOForm)[]).map((key) => [key, base[key]])
-      ) as IPOForm;
-
-      for (const [field, value] of Object.entries(importPreview.mappedFields)) {
-        if (!existing || clearImportedEmptyFields || !isImportedValueEmpty(value)) {
-          (ipo as unknown as Record<string, ImportedIPOValue>)[field] = value;
-        }
-      }
-
-      const response = await adminFetch("/api/ipos", {
-        method: existing ? "PUT" : "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: existing
-          ? JSON.stringify({ originalName: existing.name, ipo })
-          : JSON.stringify(ipo),
-      });
-      const data = await readAPIResponse<{ message?: string }>(response);
-      if (!response.ok) throw new Error(data?.message || "Unable to import IPO data.");
-
-      setMessage(existing ? `${ipo.name} updated from verified draft.` : `${ipo.name} imported from verified draft.`);
-      resetImport();
-      await loadIPOs();
-    } catch (error) {
-      setImportError(error instanceof Error ? error.message : "Unable to import IPO data.");
-    } finally {
-      setImportSaving(false);
-    }
   }
 
   async function loadIPOs() {
@@ -749,6 +413,7 @@ export default function AdminPage() {
 
   useEffect(() => {
     // Data loading completes asynchronously; state is not changed during setup.
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- loadIPOs only sets state after its fetch resolves.
     loadIPOs();
   }, []);
 
@@ -796,8 +461,26 @@ export default function AdminPage() {
     }));
   }
 
+  function scrollToForm() {
+    window.setTimeout(() => document.getElementById("ipo-form")?.scrollIntoView({ behavior: "smooth", block: "start" }), 0);
+  }
+
+  function runSearch() {
+    setSearchedFor(searchText.trim());
+    setSearchResults(searchIPOsByName(ipos, searchText));
+  }
+
+  function openNewIPO() {
+    setForm(initialForm);
+    setEditingName(null);
+    setGmpDate("");
+    setGmpValue("");
+    setMessage("");
+    setShowForm(true);
+    scrollToForm();
+  }
+
   function editIPO(ipo: IPORecord) {
-    resetImport();
     setForm({
       ...initialForm,
       ...ipo,
@@ -820,11 +503,8 @@ export default function AdminPage() {
 
     setEditingName(ipo.name);
     setMessage(`Editing ${ipo.name}`);
-
-    window.scrollTo({
-      top: 0,
-      behavior: "smooth",
-    });
+    setShowForm(true);
+    scrollToForm();
   }
 
   function cancelEdit() {
@@ -832,8 +512,8 @@ export default function AdminPage() {
     setEditingName(null);
     setGmpDate("");
     setGmpValue("");
-    setMessage("Edit cancelled.");
-    resetImport();
+    setMessage(editingName ? "Edit cancelled." : "");
+    setShowForm(false);
   }
 
   async function handleSubmit(
@@ -984,12 +664,6 @@ const formToSave: IPOForm = {
     }
   }
 
-  const partialSummary = partialProposals ? summarizePartialUpdate(partialProposals) : null;
-  const visiblePartialProposals = partialProposals?.filter((proposal) =>
-    !showOnlyNewInformation || !["PRESERVED", "UNCHANGED"].includes(proposal.status)
-  ) ?? [];
-  const displayImportedValue = (value: ImportedIPOValue) =>
-    Array.isArray(value) ? JSON.stringify(value) : value;
   const adminSection = (title: string) => (
     <div className="mt-6 border-t border-slate-700 pt-6 md:col-span-2">
       <h2 className="text-2xl font-black text-green-400">{title}</h2>
@@ -1037,235 +711,62 @@ const formToSave: IPOForm = {
           <AdminLogoutButton className="rounded-lg border border-slate-600 px-4 py-1.5 text-sm font-bold text-slate-200 hover:border-green-400 disabled:opacity-50" />
         </div>
 
-        <IPOAIImporter />
-
-        <section className="mt-8 rounded-3xl border border-slate-700 bg-slate-900 p-6 max-sm:rounded-2xl max-sm:p-4">
-          <h2 className="text-xl font-black text-green-400">Manual JSON import</h2>
-          <p className="mt-2 text-sm text-slate-400">For AI research, source links and pasted IPO data, use IPOWEB AI above.</p>
-          <details className="mt-6 border-t border-slate-700 pt-5">
-            <summary className="cursor-pointer font-bold text-slate-300">Advanced: JSON import</summary>
-            <label className="mt-4 block font-bold">
-              Verified IPO JSON
-              <textarea
-                rows={7}
-                value={importText}
-                onChange={(event) => {
-                  setImportText(event.target.value);
-                  setImportPreview(null);
-                  setImportError("");
-                }}
-                className={`${inputClass} font-mono text-sm`}
-                placeholder={'{\n  "name": "Example IPO",\n  "type": "MAINBOARD"\n}'}
+        <section aria-labelledby="ipo-search-heading" className="mt-8 rounded-3xl border border-slate-700 bg-slate-900 p-6 max-sm:rounded-2xl max-sm:p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 id="ipo-search-heading" className="text-xl font-black text-green-400">Search IPO</h2>
+            <button type="button" onClick={openNewIPO} className="rounded-xl bg-green-500 px-5 py-2.5 font-black text-slate-950 hover:bg-green-400">
+              + New IPO
+            </button>
+          </div>
+          <div className="mt-4 flex gap-3 max-sm:flex-col">
+            <label className="min-w-0 flex-1 font-bold">
+              <span className="sr-only">IPO Name</span>
+              <input
+                value={searchText}
+                onChange={(event) => setSearchText(event.target.value)}
+                placeholder="IPO name, e.g. S, Sup or Krishna"
+                className="w-full rounded-xl border border-slate-600 bg-slate-950 px-4 py-3 outline-none focus:border-green-500"
               />
             </label>
-            <div className="mt-4 flex flex-wrap items-center gap-3">
-              <label className="cursor-pointer rounded-xl border border-slate-600 px-5 py-3 font-black">
-                Choose JSON File
-                <input type="file" accept=".json,application/json" onChange={chooseImportFile} className="sr-only" />
-              </label>
-              <button type="button" onClick={previewImport} className="rounded-xl border border-green-500 px-5 py-3 font-black text-green-400">
-                Preview JSON
-              </button>
-            </div>
-          </details>
-
-          {(importText || importPreview) && (
-            <button type="button" onClick={resetImport} className="mt-5 rounded-xl border border-slate-600 px-5 py-3 font-black">
-              Cancel Import
+            <button type="button" onClick={runSearch} disabled={!searchText.trim()} className="rounded-xl bg-yellow-500 px-6 py-3 font-black text-slate-950 disabled:opacity-50 max-sm:min-h-12">
+              Search
             </button>
-          )}
-
-          {importError && (
-            <p role="alert" className="mt-4 rounded-xl border border-red-500/40 bg-red-500/10 px-4 py-3 font-bold text-red-300">
-              {importError}
-            </p>
-          )}
-
-          {importPreview && (
-            <div className="mt-5 rounded-2xl border border-slate-600 bg-slate-950 p-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <h3 className="text-xl font-black">
-                  {importStage === "PREVIEW" ? "Extraction Preview" : importStage === "EDIT" ? "Edit / Correct / Add Missing Data" : "Final Review — Exact Values to Save"}
-                </h3>
-                <span className={`rounded-full px-3 py-1 text-xs font-black ${importPreview.existingIPO ? "bg-yellow-400 text-slate-950" : typeof importPreview.mappedFields.name === "string" && importPreview.mappedFields.name.trim() ? "bg-green-500 text-slate-950" : "bg-slate-600 text-white"}`}>
-                  {importPreview.existingIPO ? "EXISTING IPO FOUND" : typeof importPreview.mappedFields.name === "string" && importPreview.mappedFields.name.trim() ? "NEW IPO" : "NEEDS MANUAL VERIFICATION"}
-                </span>
-              </div>
-
-              <p className="mt-3 text-sm font-bold text-slate-300">
-                Input type: {importPreview.inputType} · IPO: {importPreview.existingIPO?.name || typeof importPreview.mappedFields.name === "string" && importPreview.mappedFields.name || "Needs manual verification"}
-              </p>
-              {importPreview.inputType !== "JSON" && (
-                <p className={`mt-2 text-xs font-bold ${importPreview.extractionMethod === "AI_SEMANTIC" ? "text-green-400" : "text-yellow-300"}`}>
-                  Extraction: GPT-6 Astra{importPreview.extractionModel ? ` (${importPreview.extractionModel})` : ""}
-                </p>
-              )}
-
-              {!partialProposals && <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-3">
-                <div><dt className="text-slate-400">Fields detected</dt><dd className="text-lg font-black">{importPreview.fieldsDetected}</dd></div>
-                <div><dt className="text-slate-400">With values</dt><dd className="text-lg font-black text-green-400">{importPreview.fieldsWithValues}</dd></div>
-                <div><dt className="text-slate-400">Empty</dt><dd className="text-lg font-black text-yellow-300">{importPreview.emptyFields}</dd></div>
-              </dl>}
-
-              {partialProposals && partialSummary && (
-                <>
-                  <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-5">
-                    <div><dt className="text-slate-400">Updated</dt><dd className="text-lg font-black">{partialSummary.changed}</dd></div>
-                    <div><dt className="text-slate-400">Added</dt><dd className="text-lg font-black text-green-400">{partialSummary.added}</dd></div>
-                    <div><dt className="text-slate-400">Preserved</dt><dd className="text-lg font-black">{partialSummary.preserved}</dd></div>
-                    <div><dt className="text-slate-400">Conflicts</dt><dd className="text-lg font-black text-yellow-300">{partialSummary.conflicts}</dd></div>
-                    <div><dt className="text-slate-400">Ambiguous</dt><dd className="text-lg font-black text-yellow-300">{partialSummary.ambiguous}</dd></div>
-                  </dl>
-                  <label className="mt-4 flex items-center gap-3 text-sm font-bold">
-                    <input type="checkbox" checked={showOnlyNewInformation} onChange={(event) => setShowOnlyNewInformation(event.target.checked)} className="size-4 accent-green-500" />
-                    Show only fields with new information
-                  </label>
-                  <div className="mt-4 max-h-[34rem] overflow-auto rounded-xl border border-slate-700">
-                    <table className="w-full min-w-[900px] text-left text-sm">
-                      <thead className="sticky top-0 bg-slate-800 text-slate-300">
-                        <tr><th className="px-3 py-2">Field</th><th className="px-3 py-2">Existing Value</th><th className="px-3 py-2">New / Final Value</th><th className="px-3 py-2">Source / Evidence</th><th className="px-3 py-2">Status</th><th className="px-3 py-2">Decision</th></tr>
-                      </thead>
-                      <tbody>
-                        {visiblePartialProposals.map((proposal) => (
-                          <tr key={proposal.field} className="border-t border-slate-800 align-top">
-                            <td className="px-3 py-2 font-mono text-green-400">{proposal.field}</td>
-                            <td className="max-w-xs whitespace-pre-wrap break-words px-3 py-2">{Array.isArray(proposal.existingValue) ? JSON.stringify(proposal.existingValue) : proposal.existingValue || <span className="text-slate-500">EMPTY</span>}</td>
-                            <td className="max-w-xs px-3 py-2">
-                              {importStage === "FINAL_REVIEW" || Array.isArray(proposal.newValue) ? (
-                                <span className="whitespace-pre-wrap break-words">{displayImportedValue(proposal.choice === "KEEP_EXISTING" ? proposal.existingValue : proposal.newValue) || <span className="text-slate-500">EMPTY</span>}</span>
-                              ) : (
-                                <input value={proposal.newValue} onChange={(event) => updatePartialValue(proposal.field, event.target.value)} className={inputClass} />
-                              )}
-                            </td>
-                            <td className="max-w-sm px-3 py-2 text-slate-300">{proposal.source}{proposal.warning ? ` — ${proposal.warning}` : ""}</td>
-                            <td className="px-3 py-2 text-xs font-black text-yellow-300">{proposal.status}</td>
-                            <td className="px-3 py-2">
-                              {importStage === "FINAL_REVIEW" ? proposal.choice.replace("_", " ") : (
-                                <select value={proposal.choice} onChange={(event) => updatePartialChoice(proposal.field, event.target.value as PartialUpdateChoice)} className={inputClass}>
-                                  <option value="KEEP_EXISTING">Keep existing</option>
-                                  {proposal.status !== "POTENTIALLY_AMBIGUOUS" && <option value="USE_NEW">Use new value</option>}
-                                  {!Array.isArray(proposal.newValue) && <option value="MANUAL">Edit manually</option>}
-                                </select>
-                              )}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </>
-              )}
-
-              {!partialProposals && (importStage === "EDIT" ? (
-                <div className="mt-5 grid gap-4 md:grid-cols-2">
-                  {Object.entries(importPreview.mappedFields).map(([field, value]) => (
-                    <label key={field} className={`font-bold ${IMPORT_TEXTAREA_FIELDS.has(field) || field === "gmpHistory" ? "md:col-span-2" : ""}`}>
-                      <span>{fieldLabel(field)}</span>
-                      <span className={`ml-2 text-xs ${importPreview.fieldStates[field] === "POPULATED" ? "text-green-400" : importPreview.fieldStates[field] === "MANUALLY_ADDED" ? "text-cyan-300" : importPreview.fieldStates[field] === "MANUALLY_EDITED" ? "text-blue-300" : importPreview.fieldStates[field] === "POTENTIALLY_AMBIGUOUS" ? "text-yellow-300" : "text-slate-500"}`}>
-                        {importPreview.fieldStates[field]}
-                      </span>
-                      {field === "gmpHistory" ? (
-                        <textarea
-                          rows={6}
-                          value={gmpHistoryEditText}
-                          onChange={(event) => setGmpHistoryEditText(event.target.value)}
-                          className={`${inputClass} font-mono text-sm`}
-                          aria-label="GMP History JSON"
-                        />
-                      ) : IMPORT_ENUM_OPTIONS[field] ? (
-                        <select value={typeof value === "string" ? value : ""} onChange={(event) => updateImportedField(field, event.target.value)} className={inputClass}>
-                          {IMPORT_ENUM_OPTIONS[field].map((option) => <option key={option || "empty"} value={option}>{option || "EMPTY"}</option>)}
-                        </select>
-                      ) : IMPORT_TEXTAREA_FIELDS.has(field) ? (
-                        <textarea rows={4} value={typeof value === "string" ? value : ""} onChange={(event) => updateImportedField(field, event.target.value)} className={inputClass} />
-                      ) : (
-                        <input value={typeof value === "string" ? value : ""} onChange={(event) => updateImportedField(field, event.target.value)} className={inputClass} />
-                      )}
-                      <span className="mt-1 block text-xs font-normal text-slate-400">
-                        Source: {importPreview.sourceLocations[field] || "Not present in source"}
-                      </span>
-                    </label>
-                  ))}
-                </div>
-              ) : (
-              <div className="mt-4 max-h-80 overflow-auto rounded-xl border border-slate-700">
+          </div>
+          {searchResults !== null && (
+            searchResults.length === 0 ? (
+              <p className="mt-4 rounded-xl border border-slate-700 bg-slate-950 px-4 py-3 font-bold text-slate-300">No IPO Found for &quot;{searchedFor}&quot;.</p>
+            ) : (
+              <div className="mt-4 overflow-x-auto rounded-xl border border-slate-700">
                 <table className="w-full text-left text-sm">
-                  <thead className="sticky top-0 bg-slate-800 text-slate-300">
-                    <tr><th className="px-3 py-2">Field</th><th className="px-3 py-2">Extracted value</th><th className="px-3 py-2">Source</th><th className="px-3 py-2">State</th></tr>
+                  <thead className="bg-slate-950 text-xs uppercase tracking-wide text-slate-400">
+                    <tr><th className="px-4 py-2">IPO Name</th><th className="px-4 py-2">Type</th><th className="px-4 py-2">Status</th><th className="px-4 py-2 text-right">Action</th></tr>
                   </thead>
-                  <tbody>
-                    {Object.entries(importPreview.mappedFields).map(([field, value]) => (
-                      <tr key={field} className="border-t border-slate-800 align-top">
-                        <td className="px-3 py-2 font-mono text-green-400">{field}</td>
-                        <td className="max-w-md whitespace-pre-wrap break-words px-3 py-2">{Array.isArray(value) ? value.length ? JSON.stringify(value) : <span className="text-slate-500">EMPTY</span> : value || <span className="text-slate-500">EMPTY</span>}</td>
-                        <td className="px-3 py-2 text-slate-300">{importPreview.sourceLocations[field] || "Not present in source"}</td>
-                        <td className={`px-3 py-2 text-xs font-black ${importPreview.fieldStates[field] === "POPULATED" ? "text-green-400" : importPreview.fieldStates[field] === "MANUALLY_ADDED" ? "text-cyan-300" : importPreview.fieldStates[field] === "MANUALLY_EDITED" ? "text-blue-300" : importPreview.fieldStates[field] === "POTENTIALLY_AMBIGUOUS" ? "text-yellow-300" : "text-slate-500"}`}>
-                          {importPreview.fieldStates[field] || "EMPTY"}{importPreview.fieldStates[field] === "POTENTIALLY_AMBIGUOUS" ? " — Needs manual verification" : ""}
+                  <tbody className="divide-y divide-slate-700">
+                    {searchResults.map((ipo) => (
+                      <tr key={ipo.id || ipo.name}>
+                        <td className="px-4 py-2 font-black">{ipo.name}</td>
+                        <td className="whitespace-nowrap px-4 py-2 text-slate-300">{ipoTypeLabel(ipo.type)}</td>
+                        <td className="whitespace-nowrap px-4 py-2 text-slate-300">{getIPOStatus(ipo)}</td>
+                        <td className="px-4 py-2 text-right">
+                          <button type="button" onClick={() => editIPO(ipo)} className="rounded-lg bg-yellow-500 px-4 py-1.5 font-black text-slate-950">Edit / Update</button>
                         </td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
-              ))}
-
-              {importPreview.warnings.length > 0 && (
-                <div className="mt-4 rounded-xl border border-yellow-500/40 bg-yellow-500/10 p-3 text-sm text-yellow-200">
-                  <p className="font-black">Needs manual verification</p>
-                  <ul className="mt-2 list-disc space-y-1 pl-5">{importPreview.warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>
-                </div>
-              )}
-
-              {!partialProposals && importStage === "FINAL_REVIEW" && importPreview.existingIPO && (
-                <label className="mt-4 flex items-start gap-3 text-sm font-bold">
-                  <input
-                    type="checkbox"
-                    checked={clearImportedEmptyFields}
-                    onChange={(event) => setClearImportedEmptyFields(event.target.checked)}
-                    className="mt-1 size-4 accent-red-500"
-                  />
-                  Clear existing fields when the imported value is empty (off by default)
-                </label>
-              )}
-
-              <div className="mt-5 flex flex-wrap gap-3">
-                {importStage === "PREVIEW" && (
-                  <button type="button" onClick={beginImportEditing} className="rounded-xl bg-yellow-400 px-5 py-3 font-black text-slate-950">
-                    Edit / Correct Data
-                  </button>
-                )}
-                {importStage === "EDIT" && (
-                  <button type="button" onClick={finalizeImportReview} className="rounded-xl bg-blue-500 px-5 py-3 font-black text-white">
-                    Continue to Final Review
-                  </button>
-                )}
-                {importStage === "FINAL_REVIEW" && (
-                  <>
-                    <button
-                      type="button"
-                      disabled={importSaving || (!partialProposals && (typeof importPreview.mappedFields.name !== "string" || !importPreview.mappedFields.name.trim()))}
-                      onClick={saveImportedIPO}
-                      className="rounded-xl bg-green-500 px-5 py-3 font-black text-slate-950 disabled:opacity-50"
-                    >
-                      {importSaving ? "Saving..." : "IMPORT & SAVE"}
-                    </button>
-                    <button type="button" onClick={beginImportEditing} className="rounded-xl border border-blue-400 px-5 py-3 font-black text-blue-300">
-                      Back to Edit
-                    </button>
-                  </>
-                )}
-                <button type="button" onClick={resetImport} className="rounded-xl border border-slate-600 px-5 py-3 font-black">
-                  Cancel
-                </button>
-              </div>
-            </div>
+            )
           )}
         </section>
 
+        {showForm && (
         <form
+          id="ipo-form"
           onSubmit={handleSubmit}
-          className="mt-10 grid gap-5 rounded-3xl border border-slate-700 bg-slate-900 p-6 max-sm:mt-6 max-sm:rounded-2xl max-sm:p-4 md:grid-cols-2"
+          className="mt-8 scroll-mt-4 grid gap-5 rounded-3xl border border-slate-700 bg-slate-900 p-6 max-sm:mt-6 max-sm:rounded-2xl max-sm:p-4 md:grid-cols-2"
         >
+          <h2 className="text-2xl font-black text-white md:col-span-2">{editingName ? "Update IPO" : "Create New IPO"}</h2>
+
           <IPOQuickPaste
             form={form as unknown as Record<string, unknown>}
             defaults={initialForm as unknown as Record<string, unknown>}
@@ -2831,7 +2332,7 @@ onChange={(event) =>
                   : "Save IPO Data"}
             </button>
 
-            {editingName && (
+            {showForm && (
               <button
                 type="button"
                 onClick={cancelEdit}
@@ -2848,6 +2349,11 @@ onChange={(event) =>
             </div>
           )}
         </form>
+        )}
+
+        {!showForm && message && (
+          <div className="mt-4 rounded-xl border border-slate-700 bg-slate-950 px-4 py-3 font-bold text-green-400">{message}</div>
+        )}
 
         <section className="mt-10">
           <h2 className="text-3xl font-black max-sm:text-2xl">

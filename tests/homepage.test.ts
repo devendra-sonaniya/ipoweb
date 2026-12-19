@@ -27,7 +27,7 @@ test("no IPO listing today → empty", () => {
 
 test("one IPO listing today", () => {
   const result = selectTodaysListings([ipo({}), ipo({ name: "Other", slug: "other", listingDate: "2026-11-25" })], TODAY, NOW);
-  assert.deepEqual(result, [{ name: "Acme Tech", slug: "acme-tech", nseSymbol: null, issuePrice: 108, isin: null, listingPrice: null, listingGain: null, listingGainAmount: null, exchanges: ["NSE", "BSE"] }]);
+  assert.deepEqual(result, [{ name: "Acme Tech", slug: "acme-tech", type: "MAINBOARD", nseSymbol: null, issuePrice: 108, isin: null, listingPrice: null, listingGain: null, listingGainAmount: null, exchanges: ["NSE", "BSE"] }]);
 });
 
 test("multiple IPOs listing today are all shown", () => {
@@ -84,12 +84,12 @@ test("strips render '--', 'Live Data Not Connected' and 'Price Unavailable'", as
   const none = renderToStaticMarkup(await TodaysListingsStrip({ listings: [] }));
   assert.match(none, /No IPO listed today/);
   const one = renderToStaticMarkup(await TodaysListingsStrip({ listings: [{ name: "Acme Tech", slug: "acme-tech", nseSymbol: null, issuePrice: 108, listingPrice: null, listingGain: null, listingGainAmount: null, isin: null, exchanges: ["NSE", "BSE"] as ("NSE" | "BSE")[] }] }));
-  assert.match(one, /₹108\.00/); assert.match(one, /Listing Price Pending/); assert.doesNotMatch(one, /Live Price|Last Traded/i, "no live price in this section");
+  assert.match(one, /₹108\.00/); assert.match(one, />Pending</); assert.doesNotMatch(one, /Live Price|Last Traded/i, "no live price in this section");
   assert.doesNotMatch(one, /ipoweb-ticker-track/, "single IPO is static");
   const many = renderToStaticMarkup(await TodaysListingsStrip({ listings: [{ name: "A", slug: "a", nseSymbol: "A", issuePrice: 10, listingPrice: null, listingGain: null, listingGainAmount: null, isin: null, exchanges: ["NSE", "BSE"] as ("NSE" | "BSE")[] }, { name: "B", slug: "b", nseSymbol: null, issuePrice: 20, listingPrice: null, listingGain: null, listingGainAmount: null, isin: null, exchanges: ["NSE", "BSE"] as ("NSE" | "BSE")[] }] }));
   assert.doesNotMatch(many, /ipoweb-ticker/, "multiple IPOs do not auto-scroll");
   assert.doesNotMatch(many, /ipoweb-ticker-clone|aria-hidden="true"/, "no duplicated ticker copy");
-  assert.match(many, /overflow-x-auto/, "manual horizontal scrolling still possible");
+  assert.equal((many.match(/<tr class="whitespace-nowrap"/g) || []).length, 2, "one row per IPO");
   assert.equal((many.match(/href="\/ipo\//g) || []).length, 2, "each IPO rendered once");
 });
 
@@ -221,12 +221,15 @@ test("Today's IPO Listings shows issue price, listing price and gain/loss in ₹
     { ...base, name: "Flat", slug: "f", issuePrice: 50, listingPrice: 50, listingGain: 0, listingGainAmount: 0 },
     { ...base, name: "Pending", slug: "p", issuePrice: 272, listingPrice: null, listingGain: null, listingGainAmount: null },
   ] }));
-  assert.match(html, /Issue Price <strong[^>]*>₹100\.00/);
-  assert.match(html, /Listing Price <strong[^>]*>₹125\.50/);
-  assert.match(html, /Gain \+₹25\.50 \(\+25\.50%\)/);
-  assert.match(html, /Loss −₹20\.00 \(−10\.00%\)/);
-  assert.match(html, /No change ₹0\.00 \(0\.00%\)/);
-  assert.match(html, /Pending<\/a><span[^>]*>Issue Price <strong[^>]*>₹272\.00<\/strong><\/span><span[^>]*>Listing Price Pending/);
+  const card = (name: string) => html.slice(html.indexOf(`>${name}</a>`) + 1, html.indexOf("</tr>", html.indexOf(`>${name}</a>`)));
+  const text = (h: string) => h.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+  assert.match(text(card("Gainer")), /^Gainer ₹100\.00 ₹125\.50 \+₹25\.50 \+25\.50%$/);
+  assert.match(card("Gainer"), /text-green-500/, "gain in green");
+  assert.match(text(card("Loser")), /^Loser ₹200\.00 ₹180\.00 −₹20\.00 −10\.00%$/);
+  assert.match(card("Loser"), /text-red-500/, "loss in red");
+  assert.match(text(card("Flat")), /^Flat ₹50\.00 ₹50\.00 ₹0\.00 0\.00%$/);
+  assert.match(text(card("Pending")), /^Pending ₹272\.00 Pending -- --$/, "no gain shown without a recorded listing price");
+  assert.match(text(html.slice(html.indexOf("<thead"), html.indexOf("</thead>"))), /^IPO Issue Price Listing Price Gain \(₹\) Gain \(%\)$/, "only the five requested columns");
   assert.doesNotMatch(html, /Live Price|Last Traded|Groww/i, "live price removed from this section");
   assert.doesNotMatch(html, /ipoweb-ticker/, "static list");
 });
@@ -256,4 +259,38 @@ test("homepage IPO table order: UPCOMING → OPEN → CLOSED → LISTED, stable 
   // Case-insensitive priority, including the stored "CLOSE" spelling.
   assert.deepEqual(["upcoming", " Open ", "CLOSE", "closed", "Listed", "", "weird"].map(statusPriority), [0, 1, 2, 2, 3, 4, 4]);
   assert.ok(statusPriority("UPCOMING") < statusPriority("OPEN"), "old OPEN-first order no longer applies");
+});
+
+test("Today's IPO Listings layout: one compact row per IPO, stacked vertically, width capped, no scroll containers", async () => {
+  const { TodaysListingsStrip } = await import("@/app/components/home/TodaysListingsStrip");
+  const make = (n: number) => Array.from({ length: n }, (_, i) => ({ name: `IPO ${i + 1} Ltd`, slug: `ipo-${i + 1}`, nseSymbol: null, isin: null, exchanges: ["NSE"] as ("NSE" | "BSE")[], issuePrice: 100 + i, listingPrice: i % 3 === 2 ? null : 110 + i, listingGain: i % 3 === 2 ? null : 10, listingGainAmount: i % 3 === 2 ? null : 10 }));
+  for (const n of [1, 3, 4, 12]) {
+    const html = renderToStaticMarkup(await TodaysListingsStrip({ listings: make(n) }));
+    const rows = [...html.matchAll(/href="\/ipo\/(ipo-\d+)"/g)].map((m) => m[1]);
+    assert.deepEqual(rows, Array.from({ length: n }, (_, i) => `ipo-${i + 1}`), `${n}: each IPO once, in order`);
+    assert.equal((html.match(/<tr class="whitespace-nowrap"/g) || []).length, n, `${n}: one row per IPO`);
+    assert.match(html, /<table[^>]*max-w-3xl/, "rows kept compact, not stretched across the page");
+    assert.match(html, /<tbody class="divide-y divide-green-700\/20/, "subtle divider between rows");
+    assert.doesNotMatch(html, /overflow-[xy]-(auto|scroll)|max-h-|snap-x|grid-cols/, "no cards, grids or scroll containers");
+    assert.doesNotMatch(html, /Live Price|Last Traded/i);
+    assert.match(html, new RegExp(`>${n} IPOs?<`), "count shown");
+  }
+});
+
+test("Today's IPO Listings keeps the homepage type colours: Mainboard sky, SME yellow (incl. NSE/BSE SME), unknown neutral", async () => {
+  const { TodaysListingsStrip } = await import("@/app/components/home/TodaysListingsStrip");
+  const base = { nseSymbol: null, isin: null, exchanges: ["NSE"] as ("NSE" | "BSE")[], issuePrice: 100, listingPrice: 110, listingGain: 10, listingGainAmount: 10 };
+  const html = renderToStaticMarkup(await TodaysListingsStrip({ listings: [
+    { ...base, name: "Main Co", slug: "m", type: "MAINBOARD" },
+    { ...base, name: "Sme Co", slug: "s", type: "SME" },
+    { ...base, name: "Nse Sme Co", slug: "n", type: "NSE SME" },
+    { ...base, name: "Unknown Co", slug: "u", type: null },
+  ] }));
+  const link = (slug: string) => html.match(new RegExp(`<a[^>]*href="/ipo/${slug}"[^>]*>`))![0];
+  assert.match(link("m"), /text-sky-400/);
+  assert.match(link("s"), /text-yellow-400/);
+  assert.match(link("n"), /text-yellow-400/);
+  assert.match(link("u"), /text-slate-100/);
+  const [selected] = selectTodaysListings([{ ...ipo({}), type: " SME " } as never], TODAY, NOW);
+  assert.equal(selected.type, "SME", "type comes from the IPO record");
 });

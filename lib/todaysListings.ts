@@ -20,6 +20,8 @@ export type ListingCandidate = {
 export type TodaysListing = {
   name: string;
   slug: string;
+  /** IPO type as recorded (MAINBOARD, SME, NSE SME, BSE SME); used for the homepage type colour. */
+  type?: string | null;
   nseSymbol: string | null;
   isin: string | null;
   issuePrice: number | null;
@@ -106,6 +108,7 @@ export function selectTodaysListings(ipos: ListingCandidate[], today = istCalend
       return {
         name: ipo.name.trim(),
         slug: ipo.slug!,
+        type: ipo.type?.trim() || null,
         nseSymbol: ipo.nseSymbol?.trim() || null,
         isin: ipo.isin?.trim().toUpperCase() || null,
         issuePrice,
