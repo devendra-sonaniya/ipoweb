@@ -30,14 +30,18 @@ function GainCells({ ipo }: { ipo: TodaysListing }) {
  */
 export async function TodaysListingsStrip({ listings }: { listings: TodaysListing[] }) {
   return (
-    <section aria-labelledby="todays-listings" className="border-b border-green-700/20 bg-green-950">
-      <div className="mx-auto flex max-w-[1500px] flex-col gap-1.5 px-5 py-1 max-md:px-3 sm:flex-row sm:items-center sm:gap-4">
-        <div className="flex shrink-0 items-center gap-2">
-          <h2 id="todays-listings" className="rounded bg-green-600 px-2 py-0.5 text-[11px] font-black uppercase tracking-wide text-[#fff]">
-            Today&apos;s IPO Listings
-          </h2>
-          {listings.length ? <span className="text-[11px] font-bold text-slate-400">{listings.length} {listings.length === 1 ? "IPO" : "IPOs"}</span> : null}
-        </div>
+    <section aria-labelledby="todays-listings" className="bg-slate-950">
+      {/* Same wrapper, width and box styling as Today Closing IPOs (and the homepage IPO table column). */}
+      <div className="mx-auto max-w-[1500px] px-5 py-1.5 max-md:px-3">
+        <div className="xl:grid xl:grid-cols-[minmax(0,1fr)_minmax(280px,25%)] xl:gap-6">
+        <div className="min-w-0 overflow-hidden rounded-lg border border-slate-700 bg-slate-900">
+          <div className="flex items-center gap-2 bg-green-600 px-2.5 py-1.5">
+            <h2 id="todays-listings" className="text-[11px] font-black uppercase leading-4 tracking-wide text-[#fff]">
+              Today Listed IPOs
+            </h2>
+            {listings.length ? <span className="text-[11px] font-bold leading-4 text-[#fff]/80">{listings.length} {listings.length === 1 ? "IPO" : "IPOs"}</span> : null}
+          </div>
+        <div className="px-2.5 py-1">
         {listings.length === 0 ? (
           <p className="py-1 text-sm text-slate-400">No IPO listed today</p>
         ) : (
@@ -67,6 +71,9 @@ export async function TodaysListingsStrip({ listings }: { listings: TodaysListin
             </tbody>
           </table>
         )}
+        </div>
+        </div>
+        </div>
       </div>
     </section>
   );

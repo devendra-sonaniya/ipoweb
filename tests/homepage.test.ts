@@ -271,7 +271,7 @@ test("Today's IPO Listings layout: one compact row per IPO, stacked vertically, 
     assert.equal((html.match(/<tr class="whitespace-nowrap"/g) || []).length, n, `${n}: one row per IPO`);
     assert.match(html, /<table[^>]*max-w-3xl/, "rows kept compact, not stretched across the page");
     assert.match(html, /<tbody class="divide-y divide-green-700\/20/, "subtle divider between rows");
-    assert.doesNotMatch(html, /overflow-[xy]-(auto|scroll)|max-h-|snap-x|grid-cols/, "no cards, grids or scroll containers");
+    assert.doesNotMatch(html, /overflow-[xy]-(auto|scroll)|max-h-|snap-x|grid-cols-\d/, "no card grids or scroll containers (the page-column grid is shared with Today Closing IPOs)");
     assert.doesNotMatch(html, /Live Price|Last Traded/i);
     assert.match(html, new RegExp(`>${n} IPOs?<`), "count shown");
   }
@@ -293,4 +293,17 @@ test("Today's IPO Listings keeps the homepage type colours: Mainboard sky, SME y
   assert.match(link("u"), /text-slate-100/);
   const [selected] = selectTodaysListings([{ ...ipo({}), type: " SME " } as never], TODAY, NOW);
   assert.equal(selected.type, "SME", "type comes from the IPO record");
+});
+
+test("Today Listed IPOs box matches the Today Closing IPOs box: same wrapper, width, border and a full-width green heading strip", async () => {
+  const { TodaysListingsStrip } = await import("@/app/components/home/TodaysListingsStrip");
+  const { ClosingTodayIPOs } = await import("@/app/components/home/ClosingTodayIPOs");
+  const { selectClosingToday } = await import("@/lib/closingToday");
+  const listed = renderToStaticMarkup(await TodaysListingsStrip({ listings: [] }));
+  const closing = renderToStaticMarkup(ClosingTodayIPOs({ rows: selectClosingToday([{ name: "C Ltd", slug: "c", type: "MAINBOARD", openDate: "2026-12-01", closeDate: "2026-12-03", listingDate: "2026-12-08" }], new Date("2026-12-03T06:00:00Z")) })!);
+  const box = (html: string) => html.match(/<div class="mx-auto max-w-\[1500px\][^"]*"><div class="xl:grid[^"]*"><div class="[^"]*rounded-lg border[^"]*">/)?.[0];
+  assert.ok(box(listed), "listed box present");
+  assert.equal(box(listed), box(closing), "identical wrapper, width and box classes");
+  assert.match(listed, /<div class="flex items-center gap-2 bg-green-600 px-2\.5 py-1\.5"><h2 id="todays-listings" class="[^"]*font-black uppercase[^"]*text-\[#fff\]">Today Listed IPOs<\/h2>/, "full-width green strip at the top, white bold title");
+  assert.match(listed, /No IPO listed today/);
 });

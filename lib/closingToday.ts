@@ -10,6 +10,7 @@ export type ClosingSource = {
   type?: string;
   status?: string;
   priceBand?: string;
+  issueSize?: string;
   gmp?: string;
   gmpHistory?: Array<{ date: string; value: string }>;
   openDate?: string;
@@ -31,6 +32,7 @@ export type ClosingRow = {
   slug: string;
   category: "MAINBOARD" | "SME" | "OTHER";
   priceBand: string | null;
+  issueSize: string | null; // as recorded, e.g. "₹306.72 Cr"
   gmp: number | null; // ₹ per share from the GMP record (latest history entry)
   gmpPercent: number | null; // gmp / upper price band × 100
   total: number | null;
@@ -87,6 +89,7 @@ export function selectClosingToday(ipos: ClosingSource[], now: Date = new Date()
         slug: ipo.slug!,
         category: t.includes("SME") ? "SME" : t.includes("MAINBOARD") ? "MAINBOARD" : "OTHER",
         priceBand: ipo.priceBand?.trim() || null,
+        issueSize: ipo.issueSize?.trim() || null,
         gmp,
         gmpPercent: gmp !== null && band ? (gmp / band) * 100 : null,
         ...values,

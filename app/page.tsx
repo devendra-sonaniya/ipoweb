@@ -4,6 +4,7 @@ import { BreakingNewsSection, LatestIPONewsSection } from "./components/home/Hom
 import { IPOSidebar, type GMPItem } from "./components/home/IPOSidebar";
 import { MarketIndicesStrip } from "./components/home/MarketIndicesStrip";
 import { TodaysListingsStrip } from "./components/home/TodaysListingsStrip";
+import { ClosingTodayIPOs } from "./components/home/ClosingTodayIPOs";
 import { getIPOStatus } from "@/lib/allotmentButtonState";
 import { getClosingTodayIPOs, getHomepageIPOs, getTodaysListings } from "@/lib/homepageIPORepository";
 import { orderHomepageIPOs, type HomepageIPO } from "@/lib/homepageIPOView";
@@ -55,9 +56,9 @@ export default async function Home() {
       loadError={loadError}
       calendarDate={calendarDate}
       slots={{
-        belowHeader: <><MarketIndicesStrip /><TodaysListingsStrip listings={listings.value} /></>,
+        belowHeader: <><MarketIndicesStrip /><TodaysListingsStrip listings={listings.value} /><ClosingTodayIPOs rows={closingToday.value} /></>,
         beforeTable: <BreakingNewsSection items={breaking.value} error={breaking.failed} />,
-        sidebar: <IPOSidebar gmp={latestGMP(ipos, today)} closingToday={closingToday.value} />,
+        sidebar: <IPOSidebar gmp={latestGMP(ipos, today)} />,
         afterTable: <LatestIPONewsSection items={ipoNews.value} error={ipoNews.failed} />,
       }}
     />

@@ -31,7 +31,7 @@ export const getClosingTodayIPOs = cache(async () => {
   const records = await collection.find(
     { closeDate: { $type: "string", $ne: "" }, slug: { $type: "string", $ne: "" } },
     { projection: {
-      _id: 0, name: 1, slug: 1, type: 1, status: 1, priceBand: 1, gmp: 1, gmpHistory: 1, openDate: 1, closeDate: 1, listingDate: 1,
+      _id: 0, name: 1, slug: 1, type: 1, status: 1, priceBand: 1, issueSize: 1, gmp: 1, gmpHistory: 1, openDate: 1, closeDate: 1, listingDate: 1,
       subscription: 1, qibSubscription: 1, niiSubscription: 1, retailSubscription: 1,
       subscriptionUpdatedAt: 1, subscriptionSource: 1, subscriptionScope: 1, "dataSources.subscription.kind": 1, "dataSources.subscription.source": 1,
     } },
