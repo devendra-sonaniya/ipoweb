@@ -4,6 +4,10 @@ import { BreakingNewsSection, LatestIPONewsSection } from "./components/home/Hom
 import { IPOSidebar, type GMPItem } from "./components/home/IPOSidebar";
 import { MarketIndicesStrip } from "./components/home/MarketIndicesStrip";
 import { TodaysListingsStrip } from "./components/home/TodaysListingsStrip";
+import { LatestWebStories } from "./components/WebStoryCard";
+import { StoriesLauncher } from "./components/StoriesLauncher";
+import { getPublishedStories } from "@/lib/webStoryStore/publicStories";
+import { latestWebStories } from "@/lib/webStories";
 import { ClosingTodayIPOs } from "./components/home/ClosingTodayIPOs";
 import { getIPOStatus } from "@/lib/allotmentButtonState";
 import { getClosingTodayIPOs, getHomepageIPOs, getTodaysListings } from "@/lib/homepageIPORepository";
@@ -44,6 +48,8 @@ export default async function Home() {
     settle("breaking news", () => getHomepageBreakingNews(3), [] as NewsListItem[]),
   ]);
   const closingToday = await settle("today closing IPOs", getClosingTodayIPOs, []);
+  // Published Web Stories only (empty list hides the row and the launcher; errors never break the page).
+  const stories = await getPublishedStories();
   const ipoNews = await settle("IPO news", () => getLatestNewsInCategories(IPO_NEWS_CATEGORIES, 6, breaking.value.map((n) => n.slug)), [] as NewsListItem[]);
 
   const ipos = ipoResult.failed ? [] : orderHomepageIPOs(ipoResult.value, calendarDate);
@@ -56,10 +62,15 @@ export default async function Home() {
       loadError={loadError}
       calendarDate={calendarDate}
       slots={{
-        belowHeader: <><MarketIndicesStrip /><TodaysListingsStrip listings={listings.value} /><ClosingTodayIPOs rows={closingToday.value} /></>,
+        // Keys: these elements cross the server→client boundary inside a slot (avoids a React dev key warning).
+        belowHeader: <><MarketIndicesStrip key="indices" /><TodaysListingsStrip key="listings" listings={listings.value} /><ClosingTodayIPOs key="closing" rows={closingToday.value} /></>,
         beforeTable: <BreakingNewsSection items={breaking.value} error={breaking.failed} />,
         sidebar: <IPOSidebar gmp={latestGMP(ipos, today)} />,
-        afterTable: <LatestIPONewsSection items={ipoNews.value} error={ipoNews.failed} />,
+        afterTable: <>
+          {stories.length ? <div key="web-stories" className="mx-auto max-w-[1500px] px-5 pb-2 max-md:px-3"><LatestWebStories stories={latestWebStories(10, stories)} /></div> : null}
+          <LatestIPONewsSection key="ipo-news" items={ipoNews.value} error={ipoNews.failed} />
+        </>,
+        headerStories: <StoriesLauncher key="header-stories" stories={latestWebStories(20, stories)} />,
       }}
     />
   );

@@ -1,7 +1,11 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  serverExternalPackages: ["pdf-parse"],
+  serverExternalPackages: ["pdf-parse", "amphtml-validator"],
+  // The Web Story publish route renders posters and checks text fit with the bundled Noto fonts.
+  outputFileTracingIncludes: {
+    "/api/admin/web-stories/[id]/actions": ["./scripts/web-stories/fonts/**/*"],
+  },
   images: {
     // Market News featured images uploaded to Cloudinary (restricted to this account when configured).
     remotePatterns: [{
@@ -20,6 +24,12 @@ const nextConfig: NextConfig = {
       {
         source: "/allotment-status",
         destination: "/ipo-allotment-status",
+        permanent: true,
+      },
+      {
+        // Was a 307 from redirect() in app/faqs/page.tsx; a permanent redirect consolidates it into /ipo-faq.
+        source: "/faqs",
+        destination: "/ipo-faq",
         permanent: true,
       },
       {

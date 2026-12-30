@@ -1,0 +1,16 @@
+{
+  "name": "IPOWEB Local Test Limited",
+  "category": "SME",
+  "slug": "ipoweb-local-test-limited",
+  "ipo_page_slug": null,
+  "exchange": "NSE SME",
+  "price_band": { "min": 95, "max": 100 },
+  "lot_size": 1200,
+  "issue_size_cr": 42.5,
+  "gmp": { "value": 12, "as_of": "2026-12-30T11:00:00+05:30" },
+  "subscription_total": { "times": 8.4, "as_of": "2026-12-30T17:00:00+05:30" },
+  "dates": { "open": "2026-12-29", "close": "2026-12-31", "allotment": "2027-01-01", "refund": "2027-01-04", "listing": "2027-01-05" },
+  "allotment_url": null,
+  "published_at": null,
+  "updated_at": "2026-12-30T17:30:00+05:30"
+}

@@ -341,6 +341,20 @@ export type NewsArticleSchemaInput = NewsSeoInput & {
   sourceUrl?: string;
 };
 
+/**
+ * Language of an article from its own headline, summary and the opening of its body: "hi" when
+ * Devanagari letters make up at least 30% of the letters (Hindi articles mix in English names such as
+ * "PhonePe IPO" or "Renewable Power"), else "en".
+ */
+export function newsLanguage(article: { title: string; summary: string; content?: string }): "hi" | "en" {
+  const text = `${article.title} ${article.summary} ${(article.content ?? "").slice(0, 1500)}`;
+  const devanagari = (text.match(/[\u0900-\u097F]/g) ?? []).length;
+  const latin = (text.match(/[A-Za-z]/g) ?? []).length;
+  return devanagari + latin > 0 && devanagari / (devanagari + latin) >= 0.3 ? "hi" : "en";
+}
+/** BCP 47 tag and Open Graph locale for an article's language (India). */
+export const newsLocale = (lang: "hi" | "en") => (lang === "hi" ? { bcp47: "hi-IN", og: "hi_IN" } : { bcp47: "en-IN", og: "en_IN" });
+
 export function buildNewsArticleJsonLd(article: NewsArticleSchemaInput, site: { url: string; name: string; logo: string; articleUrl: string }) {
   const seo = effectiveNewsSeo(article);
   const keywords = [seo.keywords.primary, ...seo.keywords.secondary].filter(Boolean);
@@ -349,14 +363,14 @@ export function buildNewsArticleJsonLd(article: NewsArticleSchemaInput, site: { 
     "@type": "NewsArticle",
     "@id": `${site.articleUrl}#article`,
     mainEntityOfPage: site.articleUrl,
-    headline: plainText(article.title).slice(0, 110),
+    headline: plainText(article.title).slice(0, 110).trim(),
     description: seo.description,
     image: [article.featuredImage.url || site.logo],
     datePublished: article.publishedAt,
     dateModified: article.updatedAt,
     articleSection: article.category ? newsCategoryName(article.category) : undefined,
     ...(keywords.length ? { keywords: keywords.join(", ") } : {}),
-    inLanguage: "en-IN",
+    inLanguage: newsLocale(newsLanguage(article)).bcp47,
     author: newsAuthorSchema(article.author, site.url),
     publisher: { "@id": `${site.url}/#organization`, "@type": "Organization", name: site.name, logo: { "@type": "ImageObject", url: site.logo } },
     ...(article.sourceUrl ? { isBasedOn: article.sourceUrl } : {}),

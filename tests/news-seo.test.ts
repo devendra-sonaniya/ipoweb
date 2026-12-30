@@ -256,3 +256,88 @@ test("Hindi–English mixed headlines: readable slug with English names, IPO ter
   const { uniqueSlug } = await import("@/lib/marketNews/repository");
   assert.equal(await uniqueSlug(fakeCollection([]) as never, { ...mixed, slug: "adani-energy-wbsedcl-2500-mw" }), "adani-energy-wbsedcl-2500-mw");
 });
+
+// ---- Technical SEO audit fixes (Dec 2026) ----
+
+test("article language: Hindi articles (incl. mixed English names) are hi, English ones en", async () => {
+  const { newsLanguage, newsLocale } = await import("@/lib/marketNews/seo");
+  assert.equal(newsLanguage({ title: "Walmart-backed PhonePe IPO की तैयारी तेज, कंपनी का H1 FY27 में ₹201 करोड़ का Profit", summary: "Walmart-backed PhonePe अपने IPO की तैयारी कर रही है।" }), "hi");
+  assert.equal(newsLanguage({ title: "Anjali Labtech IPO subscribed 15 times on final day", summary: "Retail investors bid 11.38 times." }), "en");
+  assert.equal(newsLanguage({ title: "", summary: "" }), "en");
+  assert.equal(newsLanguage({ title: "Adani Energy Solutions को WBSEDCL से 2,500 MW Renewable Power Supply Order", summary: "Adani Energy Solutions ने WBSEDCL Renewable Power Order", content: "अदाणी एनर्जी सॉल्यूशंस को पश्चिम बंगाल की बिजली वितरण कंपनी से बड़ा ऑर्डर मिला है। कंपनी के शेयर में तेजी देखी गई।" }), "hi", "mostly-English headline, Hindi body");
+  assert.equal(newsLanguage({ title: "SEBI tightens SME IPO rules", summary: "New eligibility norms.", content: "The Securities and Exchange Board of India on Friday announced stricter rules." }), "en");
+  assert.deepEqual(newsLocale("hi"), { bcp47: "hi-IN", og: "hi_IN" });
+});
+
+test("NewsArticle JSON-LD: language matches the article, headline trimmed, required properties valid", async () => {
+  const { buildNewsArticleJsonLd, newsArticleSchemaIssues } = await import("@/lib/marketNews/seo");
+  const site = { url: "https://ipoweb.in", name: "IPOWEB", logo: "https://ipoweb.in/icon.jpg", articleUrl: "https://ipoweb.in/market-news/x" };
+  const base = { slug: "x", category: "mainboard-ipo", author: "IPOWEB News Desk", featuredImage: { url: "https://res.cloudinary.com/a/image/upload/x.png" }, publishedAt: "2026-12-22T18:12:47.384Z", updatedAt: "2026-12-22T18:12:47.384Z", content: "Body text for the article." };
+  const hindi = buildNewsArticleJsonLd({ ...base, title: `${"PhonePe IPO की तैयारी तेज ".repeat(5)}`, summary: "कंपनी ने SEBI के पास DRHP दाखिल किया।" }, site);
+  assert.equal(hindi.inLanguage, "hi-IN");
+  assert.equal(hindi.headline, hindi.headline.trim(), "no trailing space after the 110-character cut");
+  assert.ok(hindi.headline.length <= 110);
+  assert.deepEqual(newsArticleSchemaIssues(hindi), []);
+  const english = buildNewsArticleJsonLd({ ...base, title: "Anjali Labtech IPO subscribed 15 times", summary: "Retail investors bid 11.38 times on the final day." }, site);
+  assert.equal(english.inLanguage, "en-IN");
+  assert.deepEqual([english.datePublished, english.dateModified], [base.publishedAt, base.updatedAt], "dates exactly as recorded");
+});
+
+test("Google News sitemap: only real publish times from the last 2 days, correct namespace, publication, language and escaping", async () => {
+  const { buildNewsSitemapXml } = await import("@/lib/marketNews/newsSitemap");
+  const now = new Date("2026-12-22T12:00:00Z");
+  const xml = buildNewsSitemapXml([
+    { slug: "fresh-hindi", title: "PhonePe IPO की तैयारी तेज", summary: "कंपनी ने DRHP दाखिल किया।", publishedAt: "2026-12-22T06:00:00Z" },
+    { slug: "fresh-english", title: "Tata & Sons <IPO> \"update\"", summary: "English summary text.", publishedAt: "2026-12-21T13:00:00Z" },
+    { slug: "old", title: "Old story", summary: "Old.", publishedAt: "2026-12-19T12:00:00Z" },
+    { slug: "future", title: "Future story", summary: "Future.", publishedAt: "2026-12-23T12:00:00Z" },
+    { slug: "bad-date", title: "No date", summary: "x", publishedAt: "not a date" },
+  ], "https://ipoweb.in", now);
+  assert.match(xml, /^<\?xml version="1\.0" encoding="UTF-8"\?>\n<urlset xmlns="http:\/\/www\.sitemaps\.org\/schemas\/sitemap\/0\.9" xmlns:news="http:\/\/www\.google\.com\/schemas\/sitemap-news\/0\.9">/);
+  assert.deepEqual([...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]), ["https://ipoweb.in/market-news/fresh-hindi", "https://ipoweb.in/market-news/fresh-english"], "old, future and undated articles excluded");
+  assert.equal((xml.match(/<news:name>IPOWEB<\/news:name>/g) || []).length, 2);
+  assert.deepEqual([...xml.matchAll(/<news:language>(\w+)<\/news:language>/g)].map((m) => m[1]), ["hi", "en"]);
+  assert.match(xml, /<news:publication_date>2026-12-22T06:00:00\.000Z<\/news:publication_date>/, "publish date exactly as recorded");
+  assert.match(xml, /<news:title>Tata &amp; Sons &lt;IPO&gt; &quot;update&quot;<\/news:title>/, "XML escaped");
+  assert.equal(buildNewsSitemapXml([], "https://ipoweb.in", now).includes("<url>"), false, "empty but valid when nothing is recent");
+});
+
+test("page metadata: indexable pages allow large image previews and have a fallback share image; noindex pages stay noindex", async () => {
+  const { createPageMetadata } = await import("@/lib/seo");
+  const page = createPageMetadata({ title: "T", description: "D", path: "/ipo-gmp" });
+  const robots = page.robots as Record<string, unknown>;
+  assert.equal(robots.index, true);
+  assert.equal(robots["max-image-preview"], "large", "generic robots meta, not only googlebot");
+  assert.equal((robots.googleBot as Record<string, unknown>)["max-image-preview"], "large");
+  assert.equal(page.alternates?.canonical, "https://ipoweb.in/ipo-gmp");
+  assert.deepEqual((page.openGraph?.images as Array<{ url: string }>).map((i) => i.url), ["https://ipoweb.in/icon.jpg"]);
+  const hidden = createPageMetadata({ title: "T", description: "D", path: "/market-news?q=x", index: false });
+  const hiddenRobots = hidden.robots as Record<string, unknown>;
+  assert.deepEqual([hiddenRobots.index, hiddenRobots.follow, hiddenRobots["max-image-preview"]], [false, false, undefined]);
+});
+
+test("robots.txt, sitemap and redirects: private routes blocked, both sitemaps listed, /advertisement listed, /faqs permanent", async () => {
+  const { default: robots } = await import("@/app/robots");
+  const r = robots();
+  const rules = Array.isArray(r.rules) ? r.rules[0] : r.rules;
+  assert.deepEqual(rules.disallow, ["/admin", "/api/"]);
+  assert.equal(rules.allow, "/", "public pages are not blocked");
+  assert.deepEqual(r.sitemap, ["https://ipoweb.in/sitemap.xml", "https://ipoweb.in/news-sitemap.xml", "https://ipoweb.in/web-stories/sitemap.xml"], "web stories sitemap is a route (valid even when empty)");
+  const fs = await import("node:fs");
+  const sitemap = fs.readFileSync("app/sitemap.ts", "utf8");
+  assert.match(sitemap, /path: "\/advertisement"/);
+  assert.match(fs.readFileSync("lib/marketNews/repository.ts", "utf8"), /getPublishedNewsForSitemap\(\) \{\n\s+const collection = await newsCollection\(\);\n\s+return collection\.find\(PUBLISHED,/, "sitemap lists published articles only (no drafts or archived)");
+  const { default: config } = await import("@/next.config");
+  const redirects = await config.redirects!();
+  assert.deepEqual(redirects.find((x) => x.source === "/faqs"), { source: "/faqs", destination: "/ipo-faq", permanent: true });
+  assert.equal(new Set(redirects.map((x) => x.source)).size, redirects.length, "no duplicate redirect sources");
+});
+
+test("news article page declares the article language on the article element and in metadata", async () => {
+  const fs = await import("node:fs");
+  const page = fs.readFileSync("app/market-news/[slug]/page.tsx", "utf8");
+  assert.match(page, /alternates: \{ canonical, languages: \{ \[locale\.bcp47\]: canonical \} \}/);
+  assert.match(page, /locale: locale\.og/);
+  assert.match(page, /<ArticleView article=\{article\} lang=\{newsLanguage\(article\)\}/);
+  assert.match(fs.readFileSync("app/market-news/_components/ArticleView.tsx", "utf8"), /<article lang=\{lang\}/);
+});

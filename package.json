@@ -11,6 +11,15 @@
     "test:market-news": "node --conditions=react-server --import tsx --test tests/market-news.test.ts",
     "test:news-seo": "node --conditions=react-server --import tsx --test tests/news-seo.test.ts",
     "test:news-admin": "node --conditions=react-server --import tsx --test tests/news-admin-form.test.ts",
+    "test:related-ipos": "node --import tsx --test tests/related-ipos.test.tsx",
+    "test:web-stories": "node --import tsx --test tests/web-stories.test.ts",
+    "test:web-stories-integration": "node --import tsx --test tests/web-stories-integration.test.tsx",
+    "test:web-story-store": "node --conditions=react-server --import tsx --test tests/web-story-store.test.ts",
+    "test:web-story-types": "node --conditions=react-server --import tsx --test tests/web-story-types.test.ts",
+    "test:web-story-errors": "node --conditions=react-server --import tsx --test tests/web-story-errors.test.ts",
+    "test:publish-safety": "node --import tsx --test tests/publish-safety.test.ts",
+    "check:publish-safety": "node --import tsx tests/check-publish-safety.ts",
+    "stories:generate": "node scripts/web-stories/generate.mjs",
     "test:homepage": "node --import tsx --test tests/homepage.test.ts tests/header-menus.test.ts",
     "test:closing-today": "node --import tsx --test tests/closing-today.test.tsx",
     "test:market-data": "node --conditions=react-server --import tsx --test tests/groww-market-data.test.ts",
@@ -27,6 +36,7 @@
   },
   "dependencies": {
     "@next/third-parties": "^16.2.10",
+    "amphtml-validator": "1.0.38",
     "bcryptjs": "3.0.3",
     "mongodb": "^7.5.0",
     "next": "16.2.10",
@@ -37,6 +47,7 @@
     "react-icons": "^5.7.0",
     "recharts": "^3.10.0",
     "server-only": "^0.0.1",
+    "sharp": "0.35.6",
     "zod": "4.4.3"
   },
   "devDependencies": {

@@ -193,6 +193,8 @@ export type HomeSlots = {
   sidebar?: ReactNode;
   /** Latest IPO News & Updates. */
   afterTable?: ReactNode;
+  /** IPOWEB Stories button, in the header immediately to the right of the Contact icon. */
+  headerStories?: ReactNode;
 };
 
 export default function HomeClient({ ipos, loadError, calendarDate, slots }: {
@@ -569,6 +571,8 @@ return (
   )}
 
 </div>
+
+    {slots?.headerStories}
 
   </div>
 

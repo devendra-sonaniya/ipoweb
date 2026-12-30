@@ -36,6 +36,7 @@ export function createPageMetadata({
     robots: {
       index,
       follow: index,
+      ...(index ? { "max-image-preview": "large" as const, "max-snippet": -1, "max-video-preview": -1 } : {}),
       googleBot: {
         index,
         follow: index,
@@ -51,11 +52,14 @@ export function createPageMetadata({
       siteName: SITE_NAME,
       title,
       description,
+      // Fallback share image (the IPOWEB logo); article pages replace it with their featured image.
+      images: [{ url: absoluteUrl("/icon.jpg"), width: 512, height: 512, alt: SITE_NAME }],
     },
     twitter: {
       card: "summary",
       title,
       description,
+      images: [absoluteUrl("/icon.jpg")],
     },
   };
 }

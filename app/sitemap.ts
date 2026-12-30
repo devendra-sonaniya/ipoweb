@@ -21,6 +21,7 @@ const staticRoutes: Array<{
   { path: "/ipo-allotment-status", changeFrequency: "daily", priority: 0.8 },
   { path: "/about-us", changeFrequency: "monthly", priority: 0.6 },
   { path: "/our-team", changeFrequency: "monthly", priority: 0.5 },
+  { path: "/advertisement", changeFrequency: "monthly", priority: 0.3 },
   { path: "/privacy-policy", changeFrequency: "yearly", priority: 0.4 },
   { path: "/terms", changeFrequency: "yearly", priority: 0.4 },
   { path: "/disclaimer", changeFrequency: "yearly", priority: 0.4 },

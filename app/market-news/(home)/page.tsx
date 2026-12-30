@@ -5,6 +5,9 @@ import { getBreakingNews, getFeaturedNews, getPublishedNewsPage, getTrendingNews
 import { CategoryNav, NewsSearch, Pagination } from "../_components/CategoryNav";
 import { CompactNewsLink, FeaturedNewsCard, NewsCard } from "../_components/NewsCard";
 import { newsCategoryPath, newsPath } from "../_components/format";
+import { LatestWebStories } from "@/app/components/WebStoryCard";
+import { latestWebStories } from "@/lib/webStories";
+import { getPublishedStories } from "@/lib/webStoryStore/publicStories";
 
 const TITLE = "Market News – IPO, Stock Market & Company Results News | IPOWEB";
 const DESCRIPTION = "Latest IPO news, mainboard and SME IPO updates, stock market news, company results and IPOWEB analysis in Hindi and English.";
@@ -66,6 +69,8 @@ export default async function MarketNewsPage({ searchParams }: Props) {
         <NewsSearch defaultValue={q} />
         <CategoryNav />
       </header>
+
+      {!q && page === 1 ? <div className="mt-8"><LatestWebStories stories={latestWebStories(8, await getPublishedStories())} title="Web Stories" tone="light" /></div> : null}
 
       {breaking.length ? (
         <section aria-label="Breaking news" className="mt-8 flex flex-col gap-2 rounded-2xl bg-rose-50 p-4 ring-1 ring-rose-200 sm:flex-row sm:items-center">

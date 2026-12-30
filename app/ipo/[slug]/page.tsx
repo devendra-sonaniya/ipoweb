@@ -9,6 +9,11 @@ import { StructuredData } from "@/lib/seo";
 import type { FieldEvidence } from "@/lib/ipoEngineValidation";
 import FinancialChart from "./FinancialChart";
 import IPODetailHeader from "./IPODetailHeader";
+import { IPONews } from "./IPONews";
+import { IPOWebStory } from "@/app/components/WebStoryCard";
+import { webStoriesForIpo } from "@/lib/webStories";
+import { getPublishedStories } from "@/lib/webStoryStore/publicStories";
+import { getPublishedNewsForIpo } from "@/lib/marketNews/repository";
 
 type GMPHistoryItem = { date: string; value: string };
 type IPO = Record<string, unknown> & {
@@ -128,6 +133,9 @@ export default async function IPOPage({ params }: { params: Promise<{ slug: stri
     console.error("Unable to load related IPOs.", error);
   }
 
+  // Published Market News linked to this IPO in the News Admin (drafts never match). Failure hides the section only.
+  const ipoNews = await getPublishedNewsForIpo(String(lookup.ipo._id), 5).catch((error) => { console.error("Unable to load IPO news.", error); return []; });
+
   const faqSchema = faqs.length ? { "@context": "https://schema.org", "@type": "FAQPage", mainEntity: faqs.map((faq) => ({ "@type": "Question", name: faq.question, acceptedAnswer: { "@type": "Answer", text: faq.answer } })) } : null;
   const date = (value?: string) => hasValue(value) ? formatIPODate(value) : undefined;
   const typeStyle = type.toUpperCase().includes("MAINBOARD") ? "border-sky-500/30 bg-sky-500/15 text-sky-400" : "border-yellow-500/30 bg-yellow-500/15 text-yellow-300";
@@ -150,6 +158,8 @@ export default async function IPOPage({ params }: { params: Promise<{ slug: stri
       {reservations.some(([, value]) => hasValue(value)) ? <Section title={`${ipo.name} IPO Reservation`}><DetailRows rows={reservations} /></Section> : null}
       {[ipo.prePromoterHolding, ipo.postPromoterHolding, ipo.anchorAllocation, ipo.anchorDetails].some(hasValue) ? <Section title={`${ipo.name} Promoter Holding and Anchor Allocation`}><DetailRows rows={[["Pre-IPO Promoter Holding", ipo.prePromoterHolding], ["Post-IPO Promoter Holding", ipo.postPromoterHolding], ["Anchor Allocation", ipo.anchorAllocation], ["Anchor Details", ipo.anchorDetails]]} /></Section> : null}
       {narratives.length ? <div className="mt-8 grid gap-5 md:grid-cols-2">{narratives.map(([title, content]) => <section key={title} className="rounded-2xl border border-slate-800 bg-slate-950 p-7"><h2 className="text-2xl font-black text-green-400">{title}</h2><p className="mt-4 whitespace-pre-line leading-7 text-slate-300">{content}</p></section>)}</div> : null}
+      <IPOWebStory ipoName={ipo.name} stories={webStoriesForIpo(String(lookup.ipo._id), await getPublishedStories())} />
+      <IPONews ipoName={ipo.name} items={ipoNews} />
       {faqs.length ? <Section title={`${ipo.name} Frequently Asked Questions`}><div className="space-y-3">{faqs.map((faq) => <details key={faq.question} className="rounded-2xl border border-slate-800 bg-slate-900 p-5"><summary className="cursor-pointer font-black">{faq.question}</summary><p className="mt-3 leading-7 text-slate-300">{faq.answer}</p></details>)}</div></Section> : null}
       <nav className="mt-8 rounded-3xl border border-slate-800 bg-slate-950 p-7 max-sm:p-4" aria-label="Related IPO information"><h2 className="text-2xl font-black text-green-400">Explore more IPO information</h2><div className="mt-5 flex flex-wrap gap-3">{[["Latest IPO GMP", "/ipo-gmp"], ["Current IPOs", "/current-ipo"], ["Upcoming IPOs", "/upcoming-ipo"], ["IPO Allotment Status", "/ipo-allotment-status"], ["IPO Subscription", "/ipo-subscription"], ["Listed IPOs", "/ipo-listing"], [type.toUpperCase().includes("SME") ? "SME IPOs" : "Mainboard IPOs", type.toUpperCase().includes("SME") ? "/sme-ipo" : "/mainboard-ipo"]].map(([label, href]) => <Link key={href} href={href} className="rounded-lg border border-slate-700 px-4 py-2 font-bold hover:border-green-400 hover:text-green-400">{label}</Link>)}</div>{related.length ? <div className="mt-6"><h3 className="font-black">Related {type} IPOs</h3><div className="mt-3 flex flex-wrap gap-4">{related.map((item) => <Link key={item.slug} href={`/ipo/${item.slug}`} className="font-bold text-green-400 hover:underline">{item.name} IPO</Link>)}</div></div> : null}</nav>
     </article></div><DashboardFooter />

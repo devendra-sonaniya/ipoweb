@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { readAPIResponse } from "@/lib/apiResponse";
 import IPOQuickPaste from "./IPOQuickPaste";
 import AdminLogoutButton from "./AdminLogoutButton";
@@ -707,6 +708,7 @@ const formToSave: IPOForm = {
         </p>
         <div className="mt-3 flex flex-wrap items-center gap-4">
           <a href="/admin/market-news" className="font-bold text-green-400 underline">Manage Market News →</a>
+          <Link href="/admin/web-stories" className="font-bold text-sky-300 underline">Web Stories →</Link>
           <a href="/admin/data-health" className="font-bold text-yellow-300 underline">IPO Data Health →</a>
           <AdminLogoutButton className="rounded-lg border border-slate-600 px-4 py-1.5 text-sm font-bold text-slate-200 hover:border-green-400 disabled:opacity-50" />
         </div>

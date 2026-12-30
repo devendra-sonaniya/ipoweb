@@ -4,6 +4,9 @@ import CategoryIPOExplorer from "@/app/components/ipo/CategoryIPOExplorer";
 import { buildMainboardRows, type MainboardFilters } from "@/lib/mainboardView";
 import { getMainboardPageIPOs } from "@/lib/publicIPOs";
 import { ComingSoonIPOs, DRHPFiledIPOs } from "./PipelineSections";
+import { LatestWebStories } from "@/app/components/WebStoryCard";
+import { webStoriesForIpoSlugs } from "@/lib/webStories";
+import { getPublishedStories } from "@/lib/webStoryStore/publicStories";
 
 function initialFilters(q: { type?: string; q?: string }): MainboardFilters {
   return {
@@ -28,6 +31,8 @@ export default async function UpcomingIPOPage({ searchParams }: { searchParams: 
   // Upcoming (status derived from dates), Mainboard and SME, only with officially announced open and close dates.
   const rows = ipos ? buildMainboardRows(ipos, new Date(`${todayISO}T00:00:00`), () => true).filter((r) => r.status === "UPCOMING" && r.openISO && r.closeISO) : [];
   const headerIPOs = (ipos ?? []).map(({ name, slug, type }) => ({ name, slug, type }));
+  // Stories of the upcoming IPOs listed on this page only.
+  const stories = rows.length ? webStoriesForIpoSlugs(rows.map((r) => r.slug), await getPublishedStories()) : [];
 
   return (
     <main className="min-h-screen bg-slate-950 text-white">
@@ -50,6 +55,8 @@ export default async function UpcomingIPOPage({ searchParams }: { searchParams: 
         <CategoryIPOExplorer rows={rows} initial={initialFilters(query)} label="Upcoming" archiveHref="/ipo-listing" showMinimumInvestment upcoming
           beforeTable={<DRHPFiledIPOs />} sidebar={<ComingSoonIPOs />} />
       )}
+
+      {stories.length ? <div className="mx-auto max-w-[1500px] px-5 pb-6 max-md:px-3"><LatestWebStories stories={stories} title="Upcoming IPO Web Stories" /></div> : null}
 
       <section aria-label="About this page" className="mx-auto max-w-[1500px] px-5 pb-8 max-md:px-3">
         <ul className="grid gap-3 rounded-xl border border-slate-700/60 bg-slate-900 p-4 shadow-sm sm:grid-cols-2 lg:grid-cols-4">

@@ -69,10 +69,10 @@ export function UnofficialDataNotice() {
   );
 }
 
-export function ArticleView({ article, breadcrumb = true, aside }: { article: ArticleViewData; breadcrumb?: boolean; aside?: ReactNode }) {
+export function ArticleView({ article, breadcrumb = true, aside, lang }: { article: ArticleViewData; breadcrumb?: boolean; aside?: ReactNode; lang?: "hi" | "en" }) {
   const updated = article.updatedAt && article.publishedAt && article.updatedAt.slice(0, 16) !== article.publishedAt.slice(0, 16);
   return (
-    <article className="mx-auto max-w-3xl">
+    <article lang={lang} className="mx-auto max-w-3xl">
       {breadcrumb ? (
         <nav aria-label="Breadcrumb" className="mb-5 text-sm text-neutral-500">
           <ol className="flex flex-wrap items-center gap-1.5">

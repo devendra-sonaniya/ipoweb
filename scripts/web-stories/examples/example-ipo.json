@@ -1,0 +1,16 @@
+{
+  "name": "Example Tech Limited",
+  "category": "MAINBOARD",
+  "slug": "example-tech-limited",
+  "ipo_page_slug": null,
+  "exchange": "NSE, BSE",
+  "price_band": { "min": 512, "max": 539 },
+  "lot_size": 27,
+  "issue_size_cr": 1100,
+  "gmp": { "value": 45, "as_of": "2026-12-24T11:00:00+05:30" },
+  "subscription_total": { "times": 15.12, "as_of": "2026-12-24T17:00:00+05:30" },
+  "dates": { "open": "2026-12-22", "close": "2026-12-24", "allotment": "2026-12-26", "refund": "2026-12-29", "listing": "2026-12-30" },
+  "allotment_url": "https://example.com/allotment-status",
+  "published_at": null,
+  "updated_at": "2026-12-24T17:30:00+05:30"
+}

@@ -75,6 +75,13 @@ export const NewsFieldsSchema = z.object({
   seoManualFields: z.array(z.enum(["title", "description", "keywords"])).max(3).default([]),
   relatedLinks: z.array(z.object({ label: line(100, "Related link label").pipe(z.string().min(1, "Related link label is required.")), url: relatedURL }))
     .max(10, "Use at most 10 related links."),
+  /**
+   * Optional: IPOs this article is about (MongoDB _id of each IPO record, 24 hex characters). Shown as
+   * "Related IPOs" on the article and as news on those IPO pages. Older articles without it read as [].
+   */
+  relatedIpoIds: z.array(z.string().trim().toLowerCase().regex(/^[a-f0-9]{24}$/, "Related IPO id is invalid."))
+    .max(10, "Select at most 10 related IPOs.").default([])
+    .transform((ids) => [...new Set(ids)]),
   isFeatured: z.boolean(),
   isBreaking: z.boolean(),
 });
@@ -89,7 +96,7 @@ export function emptyNewsFields(): NewsFields {
     featuredImage: { url: "", alt: "", publicId: "", width: 0, height: 0 },
     sourceName: "", sourceUrl: "", author: DEFAULT_NEWS_AUTHOR, seoTitle: "", seoDescription: "",
     seoKeywords: { primary: "", secondary: [] }, seoSource: "auto", seoManualFields: [],
-    relatedLinks: [], isFeatured: false, isBreaking: false,
+    relatedLinks: [], relatedIpoIds: [], isFeatured: false, isBreaking: false,
   };
 }
 

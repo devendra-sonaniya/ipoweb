@@ -9,6 +9,7 @@ import { NEWS_LABEL_FIELDS, parseChatGPTNews, type NewsParseResult } from "@/lib
 import { type FieldIssue, type NewsFields, type NewsStatus } from "@/lib/marketNews/schema";
 import { generateSeoDescription, generateSeoKeywords, generateSeoSlug, generateSeoTitle, SEO_DESCRIPTION_RANGE, SEO_TITLE_RANGE } from "@/lib/marketNews/seo";
 import { useAdminNews } from "./AdminNewsShell";
+import { RelatedIposPicker } from "./RelatedIposPicker";
 import { ImageUploader } from "./ImageUploader";
 import { applyUploadedImage, emptyFormState, fromFields, mergeExtracted, removeImage, setImageAlt, validateForm, withoutIssuesFor, type FormState } from "./newsForm";
 
@@ -230,6 +231,12 @@ export function NewsEditor({ article }: { article?: EditableArticle }) {
               <Field label="Related IPO / stock links" hint='One per line: "Label | /ipo/slug" or "Label | https://…"' error={errorFor("relatedLinks")}>
                 <textarea rows={3} value={state.relatedText} onChange={(e) => set("relatedText", e.target.value)} className={inputClass} />
               </Field>
+              {/* Not a <label>: it contains several buttons, and a label would activate the first one on click. */}
+              <div role="group" aria-labelledby="related-ipos-label" className="block">
+                <span id="related-ipos-label" className="text-sm font-bold text-neutral-800">Related IPOs (optional)</span>
+                <div className="mt-1"><RelatedIposPicker value={state.relatedIpoIds} onChange={(ids) => set("relatedIpoIds", ids)} inputClass={inputClass} /></div>
+                {errorFor("relatedIpoIds") ? <span className="mt-1 block text-sm font-semibold text-rose-700">{errorFor("relatedIpoIds")}</span> : <span className="mt-1 block text-xs text-neutral-500">Shown as Related IPOs on the article; the article also appears on each IPO&apos;s page once published.</span>}
+              </div>
               <Field label="Author" error={errorFor("author")}>
                 <input value={state.author} onChange={(e) => set("author", e.target.value)} className={inputClass} />
               </Field>

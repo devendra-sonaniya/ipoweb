@@ -55,6 +55,7 @@ function toArticle(doc: WithId<NewsDocument>): NewsArticle {
   const { _id, publishedAt, createdAt, updatedAt, ...rest } = doc;
   return {
     ...rest,
+    relatedIpoIds: rest.relatedIpoIds ?? [], // older articles were saved before this field existed
     id: _id.toHexString(),
     publishedAt: publishedAt ? publishedAt.toISOString() : null,
     createdAt: createdAt.toISOString(),
@@ -121,6 +122,14 @@ export const getRelatedNews = cached(async (category: string, excludeSlug: strin
     .sort({ publishedAt: -1 }).limit(limit).toArray()).map(toArticle);
 }, "related");
 
+/** Published articles linked to one IPO (by the IPO record's _id), newest first. Drafts never match. */
+export const getPublishedNewsForIpo = cached(async (ipoId: string, limit: number = 5): Promise<NewsListItem[]> => {
+  if (!/^[a-f0-9]{24}$/.test(ipoId)) return [];
+  const collection = await newsCollection();
+  return (await collection.find({ ...PUBLISHED, relatedIpoIds: ipoId }, { projection: listProjection })
+    .sort({ publishedAt: -1, _id: -1 }).limit(Math.min(Math.max(limit, 1), 20)).toArray()).map(toArticle);
+}, "ipo-news");
+
 /** Homepage Breaking News: breaking items (flag or category) first, then latest published, de-duplicated. */
 export const getHomepageBreakingNews = cached(async (limit: number = 3): Promise<NewsListItem[]> => {
   const collection = await newsCollection();
@@ -141,6 +150,14 @@ export const getLatestNewsInCategories = cached(async (categories: string[], lim
 export async function getPublishedNewsForSitemap() {
   const collection = await newsCollection();
   return collection.find(PUBLISHED, { projection: { slug: 1, updatedAt: 1, publishedAt: 1, category: 1 } }).sort({ publishedAt: -1 }).limit(5000).toArray();
+}
+
+/** Google News sitemap (read only): published articles whose publish time is within the window (newest first). */
+export async function getRecentPublishedNews(since: Date, limit = 1000) {
+  const collection = await newsCollection();
+  const docs = await collection.find({ ...PUBLISHED, publishedAt: { $gte: since } }, { projection: { _id: 0, slug: 1, title: 1, summary: 1, content: 1, publishedAt: 1 } })
+    .sort({ publishedAt: -1 }).limit(limit).toArray();
+  return docs.filter((d) => d.publishedAt).map((d) => ({ slug: d.slug, title: d.title, summary: d.summary, content: d.content, publishedAt: d.publishedAt!.toISOString() }));
 }
 
 /** Data Health (read only): non-archived articles with the fields the SEO checks need. */

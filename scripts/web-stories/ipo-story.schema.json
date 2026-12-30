@@ -1,0 +1,229 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ipoweb.in/schemas/ipo-web-story.json",
+  "title": "IPOWEB IPO Web Story input",
+  "description": "One IPO update rendered as a 6-slide AMP Web Story. Unknown values must be null (shown as \"—\" / \"To be announced\"), never guessed.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "name",
+    "category",
+    "slug",
+    "price_band",
+    "lot_size",
+    "gmp",
+    "subscription_total",
+    "dates",
+    "allotment_url",
+    "updated_at"
+  ],
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 2,
+      "maxLength": 90,
+      "description": "Company name without the word IPO, e.g. \"Example Tech Limited\"."
+    },
+    "category": {
+      "enum": [
+        "MAINBOARD",
+        "SME"
+      ]
+    },
+    "slug": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+      "maxLength": 80,
+      "description": "Story URL: https://ipoweb.in/web-stories/<slug>. Use the IPO page slug so links match /ipo/<slug>."
+    },
+    "ipo_page_slug": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+      "description": "IPOWEB IPO detail slug (/ipo/<slug>) when it differs from slug; null = same as slug."
+    },
+    "exchange": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 30,
+      "description": "e.g. \"NSE, BSE\" or \"NSE SME\"."
+    },
+    "price_band": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": false,
+      "required": [
+        "min",
+        "max"
+      ],
+      "properties": {
+        "min": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "max": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      },
+      "description": "₹ per share. Use the same value for min and max for a fixed-price issue."
+    },
+    "lot_size": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 1,
+      "description": "Shares per lot."
+    },
+    "issue_size_cr": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "exclusiveMinimum": 0,
+      "description": "Total issue size in ₹ crore."
+    },
+    "gmp": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": false,
+      "required": [
+        "value",
+        "as_of"
+      ],
+      "properties": {
+        "value": {
+          "type": "number",
+          "description": "Unofficial grey market premium in ₹ per share (can be 0 or negative)."
+        },
+        "as_of": {
+          "type": "string",
+          "anyOf": [
+            {
+              "format": "date-time"
+            },
+            {
+              "format": "date"
+            }
+          ],
+          "description": "When the GMP was recorded: ISO date-time, or YYYY-MM-DD when only the date is known (no time is invented). Required."
+        }
+      },
+      "description": "Unofficial estimate. Always labelled as unofficial in the story. null = not available."
+    },
+    "subscription_total": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": false,
+      "required": [
+        "times",
+        "as_of"
+      ],
+      "properties": {
+        "times": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Overall subscription, e.g. 15.12 for 15.12x."
+        },
+        "as_of": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "format": "date-time"
+            },
+            {
+              "format": "date"
+            }
+          ],
+          "description": "When the figure was recorded (date-time or YYYY-MM-DD); null when not recorded."
+        }
+      }
+    },
+    "dates": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "open",
+        "close",
+        "allotment",
+        "listing"
+      ],
+      "properties": {
+        "open": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date"
+        },
+        "close": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date"
+        },
+        "allotment": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date"
+        },
+        "refund": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date"
+        },
+        "listing": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date"
+        }
+      }
+    },
+    "allotment_url": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "uri",
+      "pattern": "^https://",
+      "description": "Official registrar allotment page (https). null = not yet available."
+    },
+    "published_at": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time",
+      "description": "First publication time of this story. null = use updated_at (first run)."
+    },
+    "updated_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Time the figures in this story were last checked."
+    }
+  }
+}

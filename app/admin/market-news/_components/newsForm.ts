@@ -14,6 +14,8 @@ export type FormState = {
   /** Empty = generated automatically on save. Secondary keywords are comma separated. */
   seoPrimaryKeyword: string; seoSecondaryText: string;
   isFeatured: boolean; isBreaking: boolean; image: FormImage;
+  /** Selected IPO record ids (optional). */
+  relatedIpoIds: string[];
 };
 
 /** Articles saved with automatic SEO open with empty SEO inputs (the preview shows the generated values). */
@@ -26,6 +28,7 @@ export function fromFields(f: NewsFields): FormState {
     sourceName: f.sourceName, sourceUrl: f.sourceUrl, author: f.author || DEFAULT_NEWS_AUTHOR,
     seoTitle: seo.seoTitle, seoDescription: seo.seoDescription, seoPrimaryKeyword: seo.primary, seoSecondaryText: seo.secondary,
     isFeatured: f.isFeatured, isBreaking: f.isBreaking,
+    relatedIpoIds: f.relatedIpoIds ?? [], // articles saved before Related IPOs existed
     image: { url: f.featuredImage.url, alt: f.featuredImage.alt, publicId: f.featuredImage.publicId, width: f.featuredImage.width, height: f.featuredImage.height },
   };
 }
@@ -50,7 +53,7 @@ export function toInput(s: FormState): { input: NewsFieldsInput; issues: FieldIs
       featuredImage: s.image, sourceName: s.sourceName, sourceUrl: s.sourceUrl, author: s.author,
       seoTitle: s.seoTitle, seoDescription: s.seoDescription,
       seoKeywords: { primary: s.seoPrimaryKeyword, secondary: s.seoSecondaryText.split(",").map((k) => k.trim()).filter(Boolean) },
-      relatedLinks, isFeatured: s.isFeatured, isBreaking: s.isBreaking,
+      relatedLinks, relatedIpoIds: s.relatedIpoIds, isFeatured: s.isFeatured, isBreaking: s.isBreaking,
     },
   };
 }
